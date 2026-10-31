@@ -6,7 +6,7 @@ Será registrado nesse repositório todas as etapas do denvolvimento do trabalho
 | :--- | :--- |
 | [CASE](https://drive.google.com/file/d/1arIe9ZSdt2snlUX5epi9psrCYzMJlSQe/view) | Orientação do que deve ser feito |
 | [Scimago Journal Rank](https://www.scimagojr.com/) | Página onde será extraido o banco de dados |
-| [Mapas Mentais](https://opensource.posit.co/resources/cheatsheets/) |
+| [Mapas Mentais](https://opensource.posit.co/resources/cheatsheets/) | Glossário de comandos |
 
 ## Regras do trabalho
 1) Grupos de, no mínimo 3 e no máximo 5 alunos (posso fazer sozinho? Não)

@@ -1,31 +1,1188 @@
 ---
-title: "ME315_Trabalho"
+title: "Project Apotheosis"
 author: "João Vitor Expedito Silva de Oliveira"
 format: html
 server: shiny
 ---
 
-## Shiny Documents
-
-This Quarto document is made interactive using Shiny. Interactive documents allow readers to modify parameters and see the results immediately. Learn more about Shiny interactive documents at <https://quarto.org/docs/interactive/shiny/>.
-
-## Inputs and Outputs
-
-You can embed Shiny inputs and outputs in your document. Outputs are automatically updated whenever inputs change. This demonstrates how a standard R plot can be made interactive:
-
 ```{r}
-sliderInput("bins", "Number of bins:", 
-            min = 1, max = 50, value = 30)
-plotOutput("distPlot")
+#| label: setup
+#| include: false
+
+# Instala os pacotes ausentes. A instalação ocorre apenas quando necessária.
+pacotes <- c("shiny", "bslib", "DBI", "RSQLite", "sodium", "htmltools", "xml2")
+
+pacotes_ausentes <- pacotes[
+  !vapply(pacotes, requireNamespace, logical(1), quietly = TRUE)
+]
+
+if (length(pacotes_ausentes) > 0) {
+  install.packages(pacotes_ausentes)
+}
+
+library(shiny)
+library(bslib)
+library(DBI)
+library(RSQLite)
+library(sodium)
+library(htmltools)
+library(xml2)
+
+options(shiny.maxRequestSize = 10 * 1024^2)
+
+# -------------------------------------------------------------------------
+# CONFIGURAÇÕES DO PROJETO
+# -------------------------------------------------------------------------
+
+# IMPORTANTE:
+# Preencha esta lista somente depois de confirmar os domínios institucionais
+# efetivamente autorizados pela UNICAMP e pela comissão responsável.
+#
+# Exemplos ilustrativos de formato:
+# DOMINIOS_AUTORIZADOS <- c("dominio-confirmado.unicamp.br")
+#
+# Não habilite domínios por suposição.
+DOMINIOS_AUTORIZADOS <- character(0)
+
+# Banco SQLite local. O arquivo será criado no diretório de trabalho do projeto.
+CAMINHO_BANCO <- "project_apotheosis.sqlite"
+
+# Limite de tamanho do currículo.
+LIMITE_CURRICULO_MB <- 10
+
+# Requisitos mínimos da senha.
+TAMANHO_MINIMO_SENHA <- 12
+
+# -------------------------------------------------------------------------
+# BANCO DE DADOS
+# -------------------------------------------------------------------------
+
+con <- DBI::dbConnect(
+  RSQLite::SQLite(),
+  dbname = CAMINHO_BANCO
+)
+
+DBI::dbExecute(
+  con,
+  "
+  CREATE TABLE IF NOT EXISTS usuarios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    criado_em TEXT NOT NULL
+  )
+  "
+)
+
+# -------------------------------------------------------------------------
+# FUNÇÕES AUXILIARES
+# -------------------------------------------------------------------------
+
+normalizar_email <- function(email) {
+  tolower(trimws(email))
+}
+
+validar_email <- function(email) {
+  grepl(
+    "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$",
+    email
+  )
+}
+
+validar_dominio_institucional <- function(email) {
+  if (length(DOMINIOS_AUTORIZADOS) == 0) {
+    return(FALSE)
+  }
+
+  dominio <- tolower(sub("^.*@", "", email))
+
+  dominio %in% tolower(DOMINIOS_AUTORIZADOS)
+}
+
+senha_forte <- function(senha) {
+  nchar(senha) >= TAMANHO_MINIMO_SENHA &&
+    grepl("[A-Z]", senha) &&
+    grepl("[a-z]", senha) &&
+    grepl("[0-9]", senha) &&
+    grepl("[^A-Za-z0-9]", senha)
+}
+
+buscar_usuario <- function(email) {
+  DBI::dbGetQuery(
+    con,
+    "SELECT id, email, password_hash FROM usuarios WHERE email = ?",
+    params = list(email)
+  )
+}
+
+# -------------------------------------------------------------------------
+# IDENTIDADE VISUAL
+# -------------------------------------------------------------------------
+
+css <- "
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+
+:root {
+  --font-main: 'Inter', sans-serif;
+  --font-title: 'Cinzel', serif;
+}
+
+body {
+  font-family: var(--font-main);
+  margin: 0;
+}
+
+.app-shell {
+  min-height: 100vh;
+  transition: background-color .2s ease, color .2s ease;
+}
+
+.theme-light {
+  background: #f3efe6;
+  color: #29251f;
+  --surface: #fffdf8;
+  --surface-secondary: #f7f2e8;
+  --text-main: #29251f;
+  --text-muted: #746c60;
+  --border-color: #ded4c2;
+  --accent: #987744;
+  --accent-hover: #795d32;
+  --input-bg: #fffefa;
+  --shadow: 0 14px 40px rgba(54, 43, 25, .09);
+}
+
+.theme-dark {
+  background: #171916;
+  color: #eee9df;
+  --surface: #22251f;
+  --surface-secondary: #2b2d26;
+  --text-main: #eee9df;
+  --text-muted: #b5ad9e;
+  --border-color: #45463c;
+  --accent: #c4a46a;
+  --accent-hover: #dfbd7d;
+  --input-bg: #292c25;
+  --shadow: 0 14px 40px rgba(0, 0, 0, .25);
+}
+
+.app-header {
+  min-height: 76px;
+  padding: 18px 5%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.brand {
+  font-family: var(--font-title);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  color: var(--accent);
+}
+
+.header-controls {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.header-controls .checkbox {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.main-content {
+  width: 100%;
+  min-height: calc(100vh - 77px);
+  padding: 48px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 38px;
+  background: var(--surface);
+  border: 1px solid var(--border-color);
+  border-radius: 13px;
+  box-shadow: var(--shadow);
+}
+
+.portal-card {
+  width: 100%;
+  max-width: 900px;
+  padding: 34px;
+  background: var(--surface);
+  border: 1px solid var(--border-color);
+  border-radius: 13px;
+  box-shadow: var(--shadow);
+}
+
+.page-title {
+  font-family: var(--font-title);
+  font-size: 25px;
+  font-weight: 600;
+  margin: 0 0 9px 0;
+  color: var(--text-main);
+}
+
+.page-subtitle {
+  color: var(--text-muted);
+  margin-bottom: 28px;
+  line-height: 1.6;
+}
+
+.section-title {
+  font-family: var(--font-title);
+  font-size: 17px;
+  font-weight: 600;
+  margin: 25px 0 15px 0;
+  color: var(--accent);
+}
+
+.form-group label {
+  color: var(--text-main);
+  font-weight: 600;
+  margin-bottom: 7px;
+}
+
+.form-control {
+  background: var(--input-bg);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  min-height: 43px;
+  box-shadow: none;
+}
+
+.form-control:focus {
+  background: var(--input-bg);
+  color: var(--text-main);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(152, 119, 68, .13);
+}
+
+.help-block, .text-muted, .form-text {
+  color: var(--text-muted) !important;
+}
+
+.btn-primary {
+  width: 100%;
+  min-height: 45px;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  border-radius: 7px;
+  font-weight: 600;
+}
+
+.btn-primary:hover, .btn-primary:focus {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: #fff;
+}
+
+.btn-link, .link-action {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.btn-link:hover, .link-action:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+.divider {
+  border-top: 1px solid var(--border-color);
+  margin: 25px 0 20px 0;
+}
+
+.auth-footer {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.password-toggle {
+  padding: 4px 0;
+  font-size: 12px;
+}
+
+.password-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.password-line .form-group {
+  flex: 1;
+}
+
+.form-section {
+  padding: 20px;
+  margin: 18px 0;
+  background: var(--surface-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+}
+
+.notice {
+  padding: 13px 15px;
+  border: 1px solid var(--border-color);
+  border-left: 4px solid var(--accent);
+  border-radius: 6px;
+  color: var(--text-muted);
+  background: var(--surface-secondary);
+  margin: 15px 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.period-row {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.portal-topline {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.portal-topline .btn {
+  width: auto;
+}
+
+.radio label {
+  color: var(--text-main);
+  font-weight: 400;
+}
+
+.checkbox label {
+  color: var(--text-muted);
+}
+
+@media (max-width: 600px) {
+  .app-header {
+    padding: 15px 18px;
+  }
+  .brand {
+    font-size: 15px;
+  }
+  .main-content {
+    padding: 25px 12px;
+    align-items: flex-start;
+  }
+  .auth-card, .portal-card {
+    padding: 23px 18px;
+  }
+  .page-title {
+    font-size: 21px;
+  }
+}
+"
+
+js_senha <- "
+$(document).on('click', '.password-toggle', function() {
+  var target = $(this).data('target');
+  var campo = document.getElementById(target);
+  if (!campo) return;
+  if (campo.type === 'password') {
+    campo.type = 'text';
+    $(this).text('Ocultar');
+  } else {
+    campo.type = 'password';
+    $(this).text('Mostrar');
+  }
+});
+"
+
+ui <- fluidPage(
+  theme = bslib::bs_theme(version = 5, bootswatch = "flatly"),
+  tags$head(
+    tags$meta(name = "viewport", content = "width=device-width, initial-scale=1"),
+    tags$style(HTML(css)),
+    tags$script(HTML(js_senha))
+  ),
+  uiOutput("aplicacao")
+)
+
+# -------------------------------------------------------------------------
+# SERVIDOR
+# -------------------------------------------------------------------------
+
+server <- function(input, output, session) {
+
+  pagina <- reactiveVal("login")
+  usuario_autenticado <- reactiveVal(NULL)
+  tentativas_login <- reactiveValues(
+    quantidade = 0,
+    bloqueado_ate = NULL
+  )
+
+  quantidade_afastamentos <- reactiveVal(1)
+
+  # Navegação entre páginas.
+  observeEvent(input$ir_cadastro, {
+    pagina("cadastro")
+  })
+
+  observeEvent(input$voltar_login, {
+    pagina("login")
+  })
+
+  observeEvent(input$ir_portal, {
+    if (!is.null(usuario_autenticado())) {
+      pagina("portal")
+    }
+  })
+
+  observeEvent(input$sair, {
+    usuario_autenticado(NULL)
+    pagina("login")
+  })
+
+  observeEvent(input$adicionar_afastamento, {
+    quantidade_afastamentos(quantidade_afastamentos() + 1)
+  })
+
+  observeEvent(input$remover_afastamento, {
+    if (quantidade_afastamentos() > 1) {
+      quantidade_afastamentos(quantidade_afastamentos() - 1)
+    }
+  })
+
+  # Indicador informativo de força da senha.
+  output$forca_senha <- renderText({
+    senha <- input$senha_cadastro
+
+    if (is.null(senha) || nchar(senha) == 0) {
+      return("A senha deve ter pelo menos 12 caracteres.")
+    }
+
+    pontos <- sum(c(
+      nchar(senha) >= TAMANHO_MINIMO_SENHA,
+      grepl("[A-Z]", senha),
+      grepl("[a-z]", senha),
+      grepl("[0-9]", senha),
+      grepl("[^A-Za-z0-9]", senha)
+    ))
+
+    if (pontos <= 2) {
+      "Força da senha: fraca."
+    } else if (pontos <= 4) {
+      "Força da senha: intermediária."
+    } else {
+      "Força da senha: forte."
+    }
+  })
+
+  # Cadastro.
+  observeEvent(input$finalizar_cadastro, {
+
+    email <- normalizar_email(input$email_cadastro)
+    senha <- input$senha_cadastro
+    confirmacao <- input$confirmar_senha
+
+    if (length(DOMINIOS_AUTORIZADOS) == 0) {
+      showNotification(
+        paste(
+          "Cadastro indisponível:",
+          "a lista de domínios institucionais autorizados ainda não foi configurada."
+        ),
+        type = "error",
+        duration = 8
+      )
+      return()
+    }
+
+    if (!validar_email(email)) {
+      showNotification("Informe um endereço de e-mail válido.", type = "error")
+      return()
+    }
+
+    if (!validar_dominio_institucional(email)) {
+      showNotification(
+        "O domínio informado não pertence à lista institucional autorizada.",
+        type = "error"
+      )
+      return()
+    }
+
+    if (is.null(senha) || !senha_forte(senha)) {
+      showNotification(
+        paste(
+          "A senha deve conter no mínimo 12 caracteres,",
+          "letras maiúsculas e minúsculas, números e símbolos."
+        ),
+        type = "error",
+        duration = 8
+      )
+      return()
+    }
+
+    if (is.null(confirmacao) || senha != confirmacao) {
+      showNotification("As senhas não coincidem.", type = "error")
+      return()
+    }
+
+    existente <- buscar_usuario(email)
+
+    if (nrow(existente) > 0) {
+      showNotification("Este endereço já possui cadastro.", type = "error")
+      return()
+    }
+
+    hash <- sodium::password_store(senha)
+
+    tryCatch(
+      {
+        DBI::dbExecute(
+          con,
+          "INSERT INTO usuarios (email, password_hash, criado_em) VALUES (?, ?, ?)",
+          params = list(
+            email,
+            as.character(hash),
+            format(Sys.time(), "%Y-%m-%d %H:%M:%S")
+          )
+        )
+
+        showNotification(
+          "Cadastro realizado. Faça login para acessar o portal.",
+          type = "message",
+          duration = 6
+        )
+
+        pagina("login")
+      },
+      error = function(e) {
+        showNotification(
+          "Não foi possível concluir o cadastro. Verifique os dados e tente novamente.",
+          type = "error"
+        )
+      }
+    )
+  })
+
+  # Login com bloqueio temporário após cinco tentativas incorretas.
+  observeEvent(input$entrar, {
+
+    if (!is.null(tentativas_login$bloqueado_ate) &&
+        Sys.time() < tentativas_login$bloqueado_ate) {
+      showNotification(
+        "Acesso temporariamente bloqueado. Aguarde alguns minutos.",
+        type = "error"
+      )
+      return()
+    }
+
+    email <- normalizar_email(input$email_login)
+    senha <- input$senha_login
+
+    if (!validar_email(email) || is.null(senha) || nchar(senha) == 0) {
+      showNotification("Informe e-mail e senha válidos.", type = "error")
+      return()
+    }
+
+    usuario <- buscar_usuario(email)
+
+    credencial_valida <- FALSE
+
+    if (nrow(usuario) == 1) {
+      credencial_valida <- tryCatch(
+        sodium::password_verify(
+          usuario$password_hash[[1]],
+          senha
+        ),
+        error = function(e) FALSE
+      )
+    }
+
+    if (isTRUE(credencial_valida)) {
+      usuario_autenticado(list(
+        id = usuario$id[[1]],
+        email = usuario$email[[1]]
+      ))
+
+      tentativas_login$quantidade <- 0
+      tentativas_login$bloqueado_ate <- NULL
+      pagina("portal")
+
+    } else {
+      tentativas_login$quantidade <- tentativas_login$quantidade + 1
+
+      if (tentativas_login$quantidade >= 5) {
+        tentativas_login$bloqueado_ate <- Sys.time() + 300
+        tentativas_login$quantidade <- 0
+      }
+
+      showNotification(
+        "E-mail ou senha incorretos.",
+        type = "error"
+      )
+    }
+  })
+
+  # Recuperação de senha ainda depende de integração com serviço de e-mail.
+  observeEvent(input$recuperar_senha, {
+    showNotification(
+      paste(
+        "A recuperação por e-mail ainda não foi implementada.",
+        "É necessário configurar um serviço de envio e verificação."
+      ),
+      type = "warning",
+      duration = 8
+    )
+  })
+
+  # Envio do currículo e informações complementares.
+  observeEvent(input$enviar_documentos, {
+
+    if (is.null(usuario_autenticado())) {
+      pagina("login")
+      return()
+    }
+
+    if (is.null(input$curriculo)) {
+      showNotification("Anexe o currículo em formato XML.", type = "error")
+      return()
+    }
+
+    arquivo <- input$curriculo
+
+    if (tolower(tools::file_ext(arquivo$name)) != "xml") {
+      showNotification("Formato inválido. Envie um arquivo XML.", type = "error")
+      return()
+    }
+
+    if (arquivo$size > LIMITE_CURRICULO_MB * 1024^2) {
+      showNotification(
+        paste("O arquivo excede o limite de", LIMITE_CURRICULO_MB, "MB."),
+        type = "error"
+      )
+      return()
+    }
+
+    # Validação estrutural do XML.
+    xml_valido <- tryCatch(
+      {
+        xml2::read_xml(arquivo$datapath)
+        TRUE
+      },
+      error = function(e) FALSE
+    )
+
+    if (!xml_valido) {
+      showNotification(
+        "O arquivo não contém um XML válido ou está corrompido.",
+        type = "error"
+      )
+      return()
+    }
+
+    # Validação das datas de parentalidade.
+    if (identical(input$parentalidade, "Sim")) {
+      inicio <- input$parentalidade_inicio
+      fim <- input$parentalidade_fim
+
+      if (is.null(inicio) || is.null(fim) || is.na(inicio) || is.na(fim)) {
+        showNotification(
+          "Informe as datas inicial e final da licença de parentalidade.",
+          type = "error"
+        )
+        return()
+      }
+
+      if (fim < inicio) {
+        showNotification(
+          "A data final da licença não pode anteceder a data inicial.",
+          type = "error"
+        )
+        return()
+      }
+    }
+
+    # Validação dos afastamentos médicos.
+    periodos_medicos <- list()
+
+    if (identical(input$afastamentos, "Sim")) {
+
+      for (i in seq_len(quantidade_afastamentos())) {
+        inicio <- input[[paste0("med_inicio_", i)]]
+        fim <- input[[paste0("med_fim_", i)]]
+
+        if (is.null(inicio) || is.null(fim) || is.na(inicio) || is.na(fim)) {
+          showNotification(
+            paste("Preencha as datas do afastamento médico", i, "."),
+            type = "error"
+          )
+          return()
+        }
+
+        if (fim < inicio) {
+          showNotification(
+            paste("A data final do afastamento", i, "é anterior à inicial."),
+            type = "error"
+          )
+          return()
+        }
+
+        periodos_medicos[[i]] <- list(
+          inicio = as.character(inicio),
+          fim = as.character(fim)
+        )
+      }
+    }
+
+    if (is.null(input$pcd_categoria) || input$pcd_categoria == "") {
+      showNotification(
+        "Selecione uma opção na seção de deficiência.",
+        type = "error"
+      )
+      return()
+    }
+
+    # Os dados permanecem somente na sessão atual.
+    # O arquivo não é copiado para armazenamento permanente.
+    session$userData$submission <- list(
+      usuario_id = usuario_autenticado()$id,
+      email = usuario_autenticado()$email,
+      nome_arquivo = arquivo$name,
+      parentalidade = input$parentalidade,
+      parentalidade_inicio = if (identical(input$parentalidade, "Sim")) {
+        as.character(input$parentalidade_inicio)
+      } else {
+        NA_character_
+      },
+      parentalidade_fim = if (identical(input$parentalidade, "Sim")) {
+        as.character(input$parentalidade_fim)
+      } else {
+        NA_character_
+      },
+      afastamentos = input$afastamentos,
+      periodos_medicos = periodos_medicos,
+      pcd_categoria = input$pcd_categoria,
+      recebido_em = Sys.time()
+    )
+
+    showModal(
+      modalDialog(
+        title = "Validação concluída",
+        p("O currículo XML foi validado e as informações foram recebidas nesta sessão."),
+        p("O módulo de processamento ainda não está implementado."),
+        p("Nenhum resultado de cálculo foi produzido e o documento não foi armazenado permanentemente."),
+        easyClose = TRUE,
+        footer = modalButton("Entendi")
+      )
+    )
+  })
+
+  # -----------------------------------------------------------------------
+  # INTERFACE REATIVA
+  # -----------------------------------------------------------------------
+
+  output$aplicacao <- renderUI({
+
+    tema <- if (isTRUE(input$tema_escuro)) {
+      "theme-dark"
+    } else {
+      "theme-light"
+    }
+
+    cabecalho <- div(
+      class = "app-header",
+      div(class = "brand", "PROJECT APOTHEOSIS"),
+      div(
+        class = "header-controls",
+        checkboxInput(
+          "tema_escuro",
+          "Tema escuro",
+          value = FALSE
+        ),
+        if (!is.null(usuario_autenticado())) {
+          actionButton(
+            "sair",
+            "Sair",
+            class = "btn btn-link"
+          )
+        }
+      )
+    )
+
+    conteudo <- switch(
+      pagina(),
+
+      # ---------------------------------------------------------------
+      # PÁGINA 1 — LOGIN
+      # ---------------------------------------------------------------
+      login = div(
+        class = "main-content",
+        div(
+          class = "auth-card",
+          h2(class = "page-title", "Bem-vindo de volta"),
+          p(
+            class = "page-subtitle",
+            "Insira suas credenciais para acessar o painel."
+          ),
+
+          textInput(
+            "email_login",
+            "E-mail institucional",
+            placeholder = "seu.email@instituicao.br"
+          ),
+
+          passwordInput(
+            "senha_login",
+            "Senha",
+            placeholder = "Digite sua senha"
+          ),
+
+          tags$button(
+            type = "button",
+            class = "btn btn-link password-toggle",
+            `data-target` = "senha_login",
+            "Mostrar"
+          ),
+
+          actionButton(
+            "entrar",
+            "Entrar no portal",
+            class = "btn btn-primary"
+          ),
+
+          div(
+            style = "text-align:center; margin-top:14px;",
+            actionLink("recuperar_senha", "Esqueceu a senha?")
+          ),
+
+          div(class = "divider"),
+
+          div(
+            class = "auth-footer",
+            "Ainda não tem acesso ao portal?",
+            br(),
+            actionLink("ir_cadastro", "Cadastrar-se")
+          )
+        )
+      ),
+
+      # ---------------------------------------------------------------
+      # PÁGINA 1.1 — CADASTRO
+      # ---------------------------------------------------------------
+      cadastro = div(
+        class = "main-content",
+        div(
+          class = "auth-card",
+          h2(class = "page-title", "Criar uma conta"),
+          p(
+            class = "page-subtitle",
+            "Insira suas credenciais para criar uma conta."
+          ),
+
+          div(
+            class = "notice",
+            if (length(DOMINIOS_AUTORIZADOS) == 0) {
+              "O cadastro está temporariamente desabilitado até que a lista de domínios institucionais autorizados seja configurada."
+            } else {
+              "Somente endereços pertencentes aos domínios institucionais autorizados serão aceitos."
+            }
+          ),
+
+          textInput(
+            "email_cadastro",
+            "E-mail institucional",
+            placeholder = "seu.email@instituicao.br"
+          ),
+
+          passwordInput(
+            "senha_cadastro",
+            "Senha",
+            placeholder = "Crie uma senha segura"
+          ),
+
+          tags$button(
+            type = "button",
+            class = "btn btn-link password-toggle",
+            `data-target` = "senha_cadastro",
+            "Mostrar"
+          ),
+
+          textOutput("forca_senha"),
+
+          tags$small(
+            class = "text-muted",
+            paste(
+              "Mínimo de", TAMANHO_MINIMO_SENHA,
+              "caracteres, com letras maiúsculas e minúsculas,",
+              "números e símbolos."
+            )
+          ),
+
+          passwordInput(
+            "confirmar_senha",
+            "Confirmar senha",
+            placeholder = "Digite novamente a senha"
+          ),
+
+          tags$button(
+            type = "button",
+            class = "btn btn-link password-toggle",
+            `data-target` = "confirmar_senha",
+            "Mostrar"
+          ),
+
+          actionButton(
+            "finalizar_cadastro",
+            "Finalizar cadastro",
+            class = "btn btn-primary"
+          ),
+
+          div(class = "divider"),
+
+          div(
+            class = "auth-footer",
+            "Já possui uma conta?",
+            br(),
+            actionLink("voltar_login", "Voltar ao login")
+          )
+        )
+      ),
+
+      # ---------------------------------------------------------------
+      # PÁGINA 2 — PORTAL
+      # ---------------------------------------------------------------
+      portal = {
+        if (is.null(usuario_autenticado())) {
+          div(
+            class = "main-content",
+            div(
+              class = "auth-card",
+              h2(class = "page-title", "Acesso restrito"),
+              p("É necessário realizar o login para acessar esta página.")
+            )
+          )
+        } else {
+          div(
+            class = "main-content",
+            div(
+              class = "portal-card",
+
+              div(
+                class = "portal-topline",
+                div(
+                  h2(class = "page-title", "Portal do usuário"),
+                  p(
+                    class = "page-subtitle",
+                    paste("Sessão iniciada:", usuario_autenticado()$email)
+                  )
+                )
+              ),
+
+              p(
+                "Preencha as informações abaixo e anexe seu currículo."
+              ),
+
+              div(
+                class = "form-section",
+                h3(class = "section-title", "Currículo"),
+                fileInput(
+                  "curriculo",
+                  "Anexar currículo",
+                  accept = c(".xml"),
+                  buttonLabel = "Selecionar arquivo",
+                  placeholder = "Nenhum arquivo selecionado"
+                ),
+                tags$small(
+                  class = "text-muted",
+                  paste(
+                    "Formato aceito: XML.",
+                    "Tamanho máximo:",
+                    LIMITE_CURRICULO_MB,
+                    "MB."
+                  )
+                )
+              ),
+
+              div(
+                class = "form-section",
+                h3(class = "section-title", "Informações adicionais"),
+
+                h4("Parentalidade"),
+                p(
+                  class = "text-muted",
+                  "Teve licença de parentalidade?"
+                ),
+
+                radioButtons(
+                  "parentalidade",
+                  label = NULL,
+                  choices = c("Sim", "Não"),
+                  selected = "Não",
+                  inline = TRUE
+                ),
+
+                conditionalPanel(
+                  condition = "input.parentalidade == 'Sim'",
+                  dateInput(
+                    "parentalidade_inicio",
+                    "Data inicial"
+                  ),
+                  dateInput(
+                    "parentalidade_fim",
+                    "Data final"
+                  )
+                ),
+
+                div(class = "divider"),
+
+                h4("Licença médica"),
+                p(
+                  class = "text-muted",
+                  "Possui afastamentos médicos a informar?"
+                ),
+
+                radioButtons(
+                  "afastamentos",
+                  label = NULL,
+                  choices = c("Sim", "Não"),
+                  selected = "Não",
+                  inline = TRUE
+                ),
+
+                conditionalPanel(
+                  condition = "input.afastamentos == 'Sim'",
+                  uiOutput("periodos_medicos_ui"),
+                  fluidRow(
+                    column(
+                      6,
+                      actionButton(
+                        "adicionar_afastamento",
+                        "Adicionar período",
+                        class = "btn btn-default"
+                      )
+                    ),
+                    column(
+                      6,
+                      actionButton(
+                        "remover_afastamento",
+                        "Remover último período",
+                        class = "btn btn-default"
+                      )
+                    )
+                  )
+                ),
+
+                div(class = "divider"),
+
+                h4("Pessoa com deficiência (PcD)"),
+                p(
+                  class = "text-muted",
+                  paste(
+                    "O docente, seu cônjuge ou algum dependente",
+                    "possui deficiência ou condição que exige cuidados contínuos?"
+                  )
+                ),
+
+                radioButtons(
+                  "pcd_categoria",
+                  label = NULL,
+                  choices = c(
+                    "Não se aplica" = "Nenhuma",
+                    "Docente" = "Docente",
+                    "Cônjuge" = "Cônjuge",
+                    "Dependente" = "Dependente"
+                  ),
+                  selected = "Nenhuma"
+                )
+              ),
+
+              div(
+                class = "notice",
+                paste(
+                  "As informações podem incluir dados pessoais sensíveis.",
+                  "Utilize somente os dados necessários à finalidade do processo.",
+                  "Consulte a política de privacidade antes de utilizar o sistema em produção."
+                )
+              ),
+
+              actionButton(
+                "enviar_documentos",
+                "Enviar arquivos",
+                class = "btn btn-primary"
+              )
+            )
+          )
+        }
+      },
+
+      # Página de contingência.
+      div(
+        class = "main-content",
+        div(
+          class = "auth-card",
+          h2(class = "page-title", "Página não disponível"),
+          p("A página solicitada ainda não foi implementada.")
+        )
+      )
+    )
+
+    div(
+      class = paste("app-shell", tema),
+      cabecalho,
+      conteudo
+    )
+  })
+
+  # Interface dinâmica para múltiplos afastamentos médicos.
+  output$periodos_medicos_ui <- renderUI({
+
+    if (!identical(input$afastamentos, "Sim")) {
+      return(NULL)
+    }
+
+    quantidade <- quantidade_afastamentos()
+
+    tagList(
+      lapply(seq_len(quantidade), function(i) {
+        div(
+          class = "period-row",
+          h5(paste("Afastamento", i)),
+          dateInput(
+            paste0("med_inicio_", i),
+            "Data inicial"
+          ),
+          dateInput(
+            paste0("med_fim_", i),
+            "Data final"
+          )
+        )
+      })
+    )
+  })
+
+  # Proteção adicional: se a sessão perder a autenticação, retorna ao login.
+  observe({
+    if (pagina() == "portal" && is.null(usuario_autenticado())) {
+      pagina("login")
+    }
+  })
+
+  # Encerra a conexão com o banco ao terminar a sessão.
+  session$onSessionEnded(function() {
+    # A conexão é compartilhada pelo processo Shiny.
+    # Não desconectar aqui para não interromper outras sessões.
+  })
+}
+
+shinyApp(ui = ui, server = server)
 ```
 
-```{r}
-#| context: server
-output$distPlot <- renderPlot({
-   x <- faithful[, 2]  # Old Faithful Geyser data
-   bins <- seq(min(x), max(x), length.out = input$bins + 1)
-   hist(x, breaks = bins, col = 'darkgray', border = 'white',
-        xlab = 'Waiting time to next eruption (in mins)',
-        main = 'Histogram of waiting times')
-})
-```
+

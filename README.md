@@ -2,10 +2,10 @@
 Será registrado nesse repositório todas as etapas do denvolvimento do trabalho final da disciplina de Manipulação de Banco de Dados (ME315). Além disso, todo material de referência será hospedado aqui, o intuito é servir como plataforma de gestão de projetos facilitando a interação entre os membros envolvidos.
 
 ## Material disponibilizado
-| LINKS |
-| :--- | 
-| [CASE](https://drive.google.com/file/d/1arIe9ZSdt2snlUX5epi9psrCYzMJlSQe/view) |
-| [Scimago Journal Rank](https://www.scimagojr.com/) |
+| LINKS | DESCRIçÃO |
+| :--- | :--- |
+| [CASE](https://drive.google.com/file/d/1arIe9ZSdt2snlUX5epi9psrCYzMJlSQe/view) | Orientação do que deve ser feito |
+| [Scimago Journal Rank](https://www.scimagojr.com/) | Página onde será extraido o banco de dados |
 
 ## Regras do trabalho
 1) Grupos de, no mínimo 3 e no máximo 5 alunos (posso fazer sozinho? Não)

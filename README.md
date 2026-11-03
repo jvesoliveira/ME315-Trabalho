@@ -28,6 +28,16 @@ Será registrado nesse repositório todas as etapas do denvolvimento do trabalho
     - Tem que rodar na nuvem
     - Se possível, deve ter senha de segurança para entrar (não sei se é possível)
   
+## Alinhamentos semanais
+### Sessão 1:
+- Senha? Pode ser uma senha geral para todos os docentes da Unicamp
+- Armazenar os dados dos professores? (Não lembro da resposta)
+- Passo a passo para baixar o Banco de Dados
+    - https://www.scimagojr.com/
+    - Journal Rankings
+    - Baixar por áreas (sub-áreas não mexe, região não mexer, Apenas Journals)
+    - **Focar no SJR**
+
 ## Prazo de Entrega
 01/12/2026
 

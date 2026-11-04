@@ -1,0 +1,14 @@
+---
+title: "Project Apotheosis Data"
+author: "João Vitor Expedito Silva de Oliveira"
+format: html
+---
+
+```{r}
+library(DBI)
+library(RSQLite)
+
+# Criando uma conexão para o banco geral
+con <- dbConnect(RSQLite::SQLite(), "join.data")
+```
+

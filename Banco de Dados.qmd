@@ -12,3 +12,46 @@ library(RSQLite)
 con <- dbConnect(RSQLite::SQLite(), "join.data")
 ```
 
+```{r}
+# Identificando as 27 subáreas do Scimago
+sub_areas <- c(
+  "Agricultural and Biological Sciences",
+  "Arts and Humanities",
+  "Biochemistry, Genetics and Molecular Biology",
+  "Business, Management and Accounting",
+  "Chemical Engineering",
+  "Chemistry",
+  "Computer Science",
+  "Decision Sciences",
+  "Dentistry",
+  "Earth and Planetary Sciences",
+  "Economics, Econometrics and Finance",
+  "Energy",
+  "Engineering",
+  "Environmental Science",
+  "Health Professions",
+  "Immunology and Microbiology",
+  "Materials Science",
+  "Mathematics",
+  "Medicine",
+  "Multidisciplinary",
+  "Neuroscience",
+  "Nursing",
+  "Pharmacology, Toxicology and Pharmaceutics",
+  "Physics and Astronomy",
+  "Psychology",
+  "Social Sciences",
+  "Veterinary"
+)
+
+# Criando os caminhos completos dos arquivos
+arquivos_scimago <- paste0(
+  "Bancos/scimagojr 2025 Subject Area - ",
+  sub_areas,
+  ".csv"
+)
+
+# Verificando se todos os arquivos foram encontrados
+file.exists(arquivos_scimago)
+```
+

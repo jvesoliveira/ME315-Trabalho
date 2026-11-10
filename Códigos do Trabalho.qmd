@@ -57,9 +57,8 @@ TAMANHO_MINIMO_SENHA <- 12
 # BANCO DE DADOS
 # -------------------------------------------------------------------------
 
-con <- DBI::dbConnect(
-  RSQLite::SQLite(),
-  dbname = CAMINHO_BANCO
+con <- DBI::dbConnect(RSQLite::SQLite(),
+                      dbname = CAMINHO_BANCO
 )
 
 DBI::dbExecute(
@@ -1184,5 +1183,6 @@ server <- function(input, output, session) {
 
 shinyApp(ui = ui, server = server)
 ```
+
 
 

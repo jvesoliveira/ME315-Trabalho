@@ -38,9 +38,12 @@ Será registrado nesse repositório todas as etapas do denvolvimento do trabalho
     - Baixar por áreas (sub-áreas não mexe, região não mexer, Apenas Journals)
     - **Focar no SJR**
 - Devemos baixar os dados por área e por ano (22-25)? Sim, o intuito de fazer isso é achar a melhor revista dentro de cada área, primeiramente, deve ser feito por ano, depois entre os 4 anos e por fim a maior de todas.
-- 
+  
 ## Prazo de Entrega
 01/12/2026
+
+## Senha de Acesso para pesquisadores
+- RQ2W5CHu33
 
 ## Desenvolvedores do Projeto
 - João Vitor Expedito Silva de Oliveira RA: 294836

@@ -1,0 +1,11 @@
+# segredos e arquivos locais
+.Renviron
+.Rhistory
+.RData
+.Rproj.user/
+# arquivos gerados pelo quarto serve
+app.html
+app_files/
+/.quarto/
+relatorio/*.pdf
+.positai

@@ -1,0 +1,38 @@
+---
+title: "PROMETHEUS"
+lang: pt-BR
+format:
+  html:
+    page-layout: custom
+    minimal: false
+    toc: false
+server: shiny
+---
+
+<!--
+  PROMETHEUS: documento Quarto que executa a aplicação Shiny.
+  Para rodar:  quarto serve app.qmd
+  O documento só monta a página; toda a lógica está nos arquivos da pasta R/.
+-->
+
+```{r}
+#| context: setup
+#| include: false
+# Carrega os módulos (configuração, banco, XML, cálculos, interface).
+# "context: setup" faz este bloco rodar tanto na montagem da página quanto
+# no servidor Shiny.
+source(file.path("R", "carregar_modulos.R"), encoding = "UTF-8")
+carregar_modulos(".")
+```
+
+```{r}
+#| echo: false
+# Interface: cabeçalho, CSS/JS do tema e o espaço onde cada etapa é desenhada
+ui_principal()
+```
+
+```{r}
+#| context: server
+# Servidor: login, upload, questionário, período, seleção, resultado e PDF
+servidor_principal(input, output, session)
+```

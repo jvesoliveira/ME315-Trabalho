@@ -1,0 +1,7 @@
+# Copie este arquivo para ".Renviron" (que NÃO vai para o GitHub) e preencha.
+# Gere o hash com: Rscript scripts/gerar_hash_senha.R
+APOTHEOSIS_SENHA_HASH='cole-aqui-o-hash'
+# Opcional: outro caminho para o banco (ex.: pasta persistente na hospedagem)
+# APOTHEOSIS_BANCO='project_apotheosis.sqlite'
+# Opcional: 1 para gravar o resumo das avaliações no banco
+# APOTHEOSIS_PERSISTIR=0

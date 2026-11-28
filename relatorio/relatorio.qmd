@@ -1,0 +1,211 @@
+---
+title: "Relatório de avaliação do critério de pontuação"
+subtitle: "Credenciamento docente: Artigo X do Case ME315"
+lang: pt-BR
+format:
+  typst:
+    papersize: a4
+    margin:
+      x: 2.2cm
+      y: 2.2cm
+    fontsize: 10pt
+    section-numbering: "1."
+    include-in-header:
+      text: |
+        #show heading: set text(fill: rgb("#6b5524"))
+        #set table(stroke: 0.5pt + rgb("#c9bb98"), inset: 5pt)
+        #show table.cell.where(y: 0): set text(weight: "bold")
+execute:
+  echo: false
+  warning: false
+  message: false
+params:
+  caminho_resultado: ""
+---
+
+```{r}
+# Este documento NÃO calcula nada: ele só lê o objeto "resultado" que a
+# aplicação já usou no dashboard (seção 12: um único cálculo).
+resultado <- readRDS(params$caminho_resultado)
+periodo <- resultado$periodo
+
+numero <- function(valor, casas = 3) {
+  ifelse(is.na(valor), "-", formatC(valor, format = "f", digits = casas, decimal.mark = ","))
+}
+data_br <- function(data) format(as.Date(data), "%d/%m/%Y")
+# Escapa caracteres que o Markdown interpretaria (títulos de artigos podem ter *, _ etc.)
+escapar <- function(texto) {
+  texto <- ifelse(is.na(texto), "-", as.character(texto))
+  gsub("([\\\\`*_{}\\[\\]<>#+!|$@~^])", "\\\\\\1", texto, perl = TRUE)
+}
+
+# Escreve uma tabela diretamente em typst, com larguras de coluna definidas
+# (as tabelas Markdown espremem colunas quando os títulos são longos).
+# Cada célula vai como texto literal do typst ("..."), então caracteres
+# especiais dos títulos não são interpretados como formatação.
+cerca <- strrep("`", 3)
+texto_typst <- function(x) {
+  x <- ifelse(is.na(x), "-", as.character(x))
+  x <- gsub("\\\\", "\\\\\\\\", x) # barra invertida é duplicada
+  x <- gsub('"', '\\\\"', x) # aspas ganham barra antes
+  x <- gsub("\n", "\\\\n", x) # quebra de linha vira o código \n do typst
+  paste0('"', x, '"')
+}
+tabela <- function(dados, larguras = NULL, tamanho = "9pt") {
+  if (is.null(larguras)) larguras <- rep("auto", ncol(dados))
+  celulas <- apply(as.matrix(dados), 1, function(linha) paste(texto_typst(linha), collapse = ", "))
+  cat(cerca, "{=typst}\n", sep = "")
+  cat("#[\n#set text(size: ", tamanho, ")\n#set par(justify: false)\n#table(columns: (",
+      paste(larguras, collapse = ", "), "),\n  table.header(",
+      paste(texto_typst(names(dados)), collapse = ", "), "),\n  ",
+      paste(celulas, collapse = ",\n  "), "\n)\n]\n", sep = "")
+  cat(cerca, "\n", sep = "")
+}
+```
+
+## Identificação da solicitação
+
+```{r}
+#| results: asis
+tabela(larguras = c("35%", "65%"), data.frame(
+  Campo = c("Código da avaliação", "Docente", "E-mail institucional",
+            "Número do currículo Lattes", "Data da solicitação", "Data da avaliação"),
+  Valor = c(resultado$codigo,
+            resultado$docente$nome,
+            resultado$email,
+            resultado$docente$numero_lattes,
+            data_br(periodo$data_solicitacao),
+            format(resultado$data_avaliacao, "%d/%m/%Y %H:%M"))
+))
+```
+
+## Resultado
+
+```{r}
+#| results: asis
+cor <- if (resultado$atingiu) "#2f6b3a" else "#8a2f2f"
+cat(cerca, "{=typst}\n", sep = "")
+cat(sprintf('#block(fill: rgb("#f6f1e4"), stroke: 1pt + rgb("%s"), inset: 12pt, radius: 4pt, width: 100%%)[
+  #text(size: 13pt, weight: "bold", fill: rgb("%s"))[%s] \\
+  Pontuação obtida: *%s* #h(1em) Pontuação mínima exigida: *%s*
+]\n', cor, cor,
+  if (resultado$atingiu) "Atingiu o critério de pontuação" else "Não atingiu o critério de pontuação",
+  numero(resultado$pontuacao), numero(resultado$pontuacao_minima, 2)))
+cat(cerca, "\n", sep = "")
+```
+
+Esta avaliação verifica exclusivamente o critério de pontuação do Artigo X. Ela **não** concede nem nega o credenciamento.
+
+## Período analisado e ampliações
+
+```{r}
+#| results: asis
+tabela(larguras = c("35%", "65%"), data.frame(
+  Item = c("Período padrão", "Parentalidade", "Licença médica",
+           "PcD e condições especiais de cuidado", "Duração total",
+           "Janela de avaliação", "Anos-calendário considerados"),
+  Valor = c(
+    paste(periodo$anos_padrao, "anos"),
+    sprintf("%d ocorrência(s) x %d anos = +%d anos", periodo$ocorrencias_parentalidade,
+            resultado$parametros$anos_por_parentalidade, periodo$anos_parentalidade),
+    sprintf("%s dias (%s anos), união dos períodos sem sobreposição",
+            numero(periodo$dias_licenca_medica, 0), numero(periodo$anos_licenca_medica, 2)),
+    sprintf("%d pessoa(s) x %d anos = +%d anos", periodo$condicoes_especiais,
+            resultado$parametros$anos_por_condicao_especial, periodo$anos_condicoes),
+    sprintf("%s anos (%s dias)", numero(periodo$duracao_total_anos, 2),
+            numero(periodo$duracao_total_dias, 0)),
+    paste(data_br(periodo$inicio_janela), "a", data_br(periodo$fim_janela)),
+    paste(range(periodo$anos_elegiveis), collapse = " a ")
+  )
+))
+```
+
+Fórmula aplicada: $T = 4 + 2n + D_m + 2k$, com $n$ = `r periodo$ocorrencias_parentalidade`, $D_m$ = `r numero(periodo$anos_licenca_medica, 2)` ano(s) e $k$ = `r periodo$condicoes_especiais`.
+
+```{r}
+#| results: asis
+declaracoes <- resultado$declaracoes$descricao
+if (length(declaracoes) > 0) {
+  cat("Informações consideradas no cálculo do período:\n\n")
+  cat(paste0("- ", escapar(declaracoes), collapse = "\n"), "\n")
+}
+```
+
+## Artigos selecionados e memória de cálculo
+
+```{r}
+#| results: asis
+selecao <- resultado$selecao
+if (nrow(selecao) == 0) {
+  cat("Nenhum artigo selecionado.")
+} else {
+  tabela(larguras = c("4%", "30%", "7%", "22%", "9%", "17%", "11%"), tamanho = "8.5pt",
+    data.frame(
+    `#` = seq_len(nrow(selecao)),
+    Artigo = paste0(selecao$titulo, ifelse(is.na(selecao$doi), "", paste0("\nDOI: ", selecao$doi))),
+    Ano = selecao$ano,
+    `Periódico (Scimago)` = paste0(selecao$titulo_scimago, "\nISSN: ", selecao$issns_scimago),
+    `Percentil máximo` = numero(selecao$percentil_maximo),
+    `Ano e área do máximo (SJR)` = paste0(selecao$onde_maximo, " (SJR ", numero(selecao$sjr_no_maximo), ")"),
+    Contribuição = numero(selecao$contribuicao),
+    check.names = FALSE
+  ))
+}
+```
+
+**Memória de cálculo:** `r escapar(resultado$memoria)`
+
+$P=\sum_{i=1}^{4} p_i\, I(p_i \geq 0{,}25)$, em que $p_i$ é o maior percentil do periódico entre todas as áreas e os anos de `r min(resultado$parametros$anos_sjr)` a `r max(resultado$parametros$anos_sjr)`. Só somam pontos os artigos com $p_i \geq 0{,}25$; a pontuação mínima é `r numero(resultado$pontuacao_minima, 2)`.
+
+```{r}
+#| results: asis
+metodos <- unique(stats::na.omit(selecao$metodo_final))
+if (length(metodos) > 0) {
+  cat("Método de identificação dos periódicos selecionados: ",
+      escapar(paste(metodos, collapse = "; ")), ".\n", sep = "")
+}
+```
+
+## Todos os artigos avaliados
+
+```{r}
+#| results: asis
+todos <- resultado$artigos
+todos <- todos[order(todos$ano, todos$artigo_id), ]
+rotulo <- c(elegivel = "Elegível", abaixo_do_minimo = "Percentil < 0,25",
+            sem_indicador = "Sem SJR válido", pendente_escolha = "Correspondência pendente",
+            nao_identificado = "Não encontrado no Scimago", duplicata = "Duplicata",
+            fora_do_periodo = "Fora do período")
+tabela(larguras = c("6%", "32%", "22%", "10%", "8%", "8%", "14%"), tamanho = "8pt",
+  data.frame(
+  Ano = todos$ano,
+  Artigo = todos$titulo,
+  `Periódico (Lattes)` = todos$periodico_original,
+  `ISSN (Lattes)` = todos$issn_original,
+  Identificação = ifelse(is.na(todos$metodo_final), "-", todos$metodo_final),
+  Percentil = numero(todos$percentil_maximo),
+  Situação = paste0(rotulo[todos$situacao_final],
+                    ifelse(todos$artigo_id %in% selecao$artigo_id, " (selecionado)", "")),
+  check.names = FALSE
+))
+```
+
+## Pendências
+
+```{r}
+#| results: asis
+if (length(resultado$pendencias) == 0) {
+  cat("Nenhuma pendência registrada.\n")
+} else {
+  cat(paste0("- ", escapar(resultado$pendencias), collapse = "\n"), "\n")
+}
+```
+
+## Limitações e metodologia
+
+```{r}
+#| results: asis
+cat(paste0("- ", escapar(resultado$limitacoes), collapse = "\n"), "\n")
+```
+
+Fonte dos indicadores: SCImago Journal Rank (scimagojr.com), arquivos por área de `r min(resultado$parametros$anos_sjr)` a `r max(resultado$parametros$anos_sjr)`. Relatório gerado pelo Project Apotheosis (ME315, UNICAMP).

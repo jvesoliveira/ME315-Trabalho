@@ -1,0 +1,186 @@
+/* ===========================================================================
+   Project Apotheosis: tema acadêmico clássico
+   Marfim/bege como fundo, dourado envelhecido como destaque.
+   As cores ficam em variáveis CSS para o modo escuro só trocar os valores.
+   =========================================================================== */
+
+:root {
+  --fundo: #f7f3ea;
+  --superficie: #fffdf8;
+  --superficie-2: #f1eadb;
+  --borda: #e0d5bd;
+  --texto: #2b2620;
+  --texto-suave: #6b6256;
+  --destaque: #8a6d2f;          /* dourado envelhecido */
+  --destaque-forte: #6f5622;
+  --destaque-claro: #efe3c4;
+  --sucesso: #2f6b3a;
+  --sucesso-fundo: #e5f0e3;
+  --alerta: #8a5a12;
+  --alerta-fundo: #f8ecd2;
+  --erro: #8a2f2f;
+  --erro-fundo: #f6e2df;
+  --sombra: 0 1px 2px rgba(60, 45, 20, .06), 0 4px 16px rgba(60, 45, 20, .06);
+  --raio: 10px;
+}
+
+body.modo-escuro {
+  --fundo: #1c1a17;
+  --superficie: #25221e;
+  --superficie-2: #2e2a25;
+  --borda: #403a31;
+  --texto: #ece6da;
+  --texto-suave: #b3a998;
+  --destaque: #d2b36a;
+  --destaque-forte: #e2c785;
+  --destaque-claro: #3a3224;
+  --sucesso: #8fcf98;
+  --sucesso-fundo: #22331f;
+  --alerta: #e3b866;
+  --alerta-fundo: #3a2f1b;
+  --erro: #e79a92;
+  --erro-fundo: #3b2220;
+  --sombra: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25);
+}
+
+/* --- Base ---------------------------------------------------------------- */
+html, body {
+  background: var(--fundo) !important;
+  color: var(--texto);
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+/* Quarto coloca título e margens próprios; a aplicação usa a página toda */
+#title-block-header, .quarto-title-block { display: none; }
+main.content, #quarto-content, .page-columns { max-width: none !important; padding: 0 !important; margin: 0 !important; }
+
+h1, h2, h3, .marca {
+  font-family: "Cinzel", Georgia, "Times New Roman", serif;
+  color: var(--texto);
+  letter-spacing: .02em;
+}
+h2 { font-size: 1.45rem; margin: 0 0 .25rem; }
+h3 { font-size: 1.1rem; margin: 1.5rem 0 .6rem; }
+a { color: var(--destaque); }
+.texto-suave { color: var(--texto-suave); }
+.pequeno { font-size: .85rem; }
+
+/* --- Estrutura ------------------------------------------------------------ */
+.apo-container { max-width: 1080px; margin: 0 auto; padding: 0 20px 64px; }
+
+.apo-topo {
+  background: var(--superficie);
+  border-bottom: 1px solid var(--borda);
+  position: sticky; top: 0; z-index: 10;
+}
+.apo-topo .apo-container { display: flex; align-items: center; justify-content: space-between;
+  padding-top: 14px; padding-bottom: 14px; gap: 16px; }
+.marca { font-size: 1.15rem; font-weight: 700; color: var(--destaque); }
+.marca small { display: block; font-family: "Inter", sans-serif; font-size: .72rem;
+  letter-spacing: .04em; color: var(--texto-suave); font-weight: 500; text-transform: uppercase; }
+.apo-topo-acoes { display: flex; align-items: center; gap: 10px; font-size: .88rem; color: var(--texto-suave); }
+
+/* --- Etapas --------------------------------------------------------------- */
+.apo-etapas { display: flex; gap: 6px; margin: 28px 0 24px; padding: 0; list-style: none; flex-wrap: wrap; }
+.apo-etapas li { flex: 1 1 140px; padding: 10px 12px; border-radius: 8px; background: var(--superficie);
+  border: 1px solid var(--borda); font-size: .84rem; color: var(--texto-suave); }
+.apo-etapas li .numero { display: inline-flex; width: 22px; height: 22px; border-radius: 50%;
+  align-items: center; justify-content: center; margin-right: 6px; font-weight: 600;
+  background: var(--superficie-2); color: var(--texto-suave); font-size: .78rem; }
+.apo-etapas li.atual { border-color: var(--destaque); color: var(--texto); font-weight: 600; }
+.apo-etapas li.atual .numero { background: var(--destaque); color: var(--superficie); }
+.apo-etapas li.feita .numero { background: var(--destaque-claro); color: var(--destaque-forte); }
+
+/* --- Cartões -------------------------------------------------------------- */
+.apo-cartao { background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio);
+  box-shadow: var(--sombra); padding: 24px 26px; margin-bottom: 20px; }
+.apo-cartao > h3:first-child { margin-top: 0; }
+.apo-login { max-width: 420px; margin: 9vh auto 0; }
+.apo-login h2 { text-align: center; color: var(--destaque); font-size: 1.7rem; }
+.apo-login .subtitulo { text-align: center; color: var(--texto-suave); margin-bottom: 22px; }
+
+.apo-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.apo-indicador { background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio);
+  padding: 16px 18px; box-shadow: var(--sombra); }
+.apo-indicador .rotulo { font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; color: var(--texto-suave); }
+.apo-indicador .valor { font-size: 1.7rem; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.apo-indicador.sucesso { border-color: var(--sucesso); background: var(--sucesso-fundo); }
+.apo-indicador.sucesso .valor { color: var(--sucesso); }
+.apo-indicador.erro { border-color: var(--erro); background: var(--erro-fundo); }
+.apo-indicador.erro .valor { color: var(--erro); }
+.apo-indicador .valor.texto { font-size: 1.05rem; line-height: 1.35; padding-top: 6px; }
+
+/* barra de progresso da pontuação */
+.apo-barra { position: relative; height: 12px; border-radius: 6px; background: var(--superficie-2);
+  margin: 12px 0 6px; overflow: hidden; border: 1px solid var(--borda); }
+.apo-barra .preenchido { height: 100%; background: var(--destaque); border-radius: 6px 0 0 6px; transition: width .25s; }
+.apo-barra .preenchido.atingiu { background: var(--sucesso); }
+.apo-barra .meta { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--texto); }
+
+/* --- Avisos --------------------------------------------------------------- */
+.apo-aviso { border-radius: 8px; padding: 12px 14px; margin: 12px 0; font-size: .92rem;
+  border: 1px solid var(--borda); background: var(--superficie-2); }
+.apo-aviso.alerta { background: var(--alerta-fundo); border-color: var(--alerta); color: var(--texto); }
+.apo-aviso.erro { background: var(--erro-fundo); border-color: var(--erro); color: var(--texto); }
+.apo-aviso.sucesso { background: var(--sucesso-fundo); border-color: var(--sucesso); color: var(--texto); }
+.apo-lista { margin: 6px 0 0; padding-left: 20px; }
+.apo-lista li { margin-bottom: 4px; }
+
+.apo-etiqueta { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .76rem;
+  font-weight: 600; background: var(--superficie-2); color: var(--texto-suave); border: 1px solid var(--borda); }
+.apo-etiqueta.ok { background: var(--sucesso-fundo); color: var(--sucesso); border-color: transparent; }
+.apo-etiqueta.atencao { background: var(--alerta-fundo); color: var(--alerta); border-color: transparent; }
+
+/* --- Formulários e botões --------------------------------------------------- */
+.form-control, .form-select, .selectize-input, .input-group-text {
+  background-color: var(--superficie) !important; color: var(--texto) !important;
+  border-color: var(--borda) !important; border-radius: 8px !important;
+}
+.selectize-dropdown, .datepicker { background: var(--superficie); color: var(--texto); }
+.form-control:focus, .selectize-input.focus { border-color: var(--destaque) !important;
+  box-shadow: 0 0 0 3px var(--destaque-claro) !important; }
+.control-label, label { font-weight: 500; color: var(--texto); }
+.shiny-input-container { width: 100% !important; }
+
+.btn { border-radius: 8px; font-weight: 600; padding: 8px 16px; }
+.btn-primario, .btn-primario:focus { background: var(--destaque); color: #fffdf8 !important; border: 1px solid var(--destaque); }
+.btn-primario:hover { background: var(--destaque-forte); border-color: var(--destaque-forte); }
+.btn-secundario { background: transparent; color: var(--texto) !important; border: 1px solid var(--borda); }
+.btn-secundario:hover { background: var(--superficie-2); }
+.btn-link-discreto { background: none; border: none; color: var(--texto-suave); padding: 4px 8px; font-weight: 500; }
+.btn-link-discreto:hover { color: var(--destaque); }
+.apo-botoes { display: flex; justify-content: space-between; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
+.btn-file { background: var(--superficie-2); color: var(--texto); border: 1px solid var(--borda); }
+.progress-bar { background-color: var(--destaque) !important; }
+
+/* --- Tabelas (DT) ------------------------------------------------------------ */
+table.dataTable { color: var(--texto); font-size: .88rem; }
+table.dataTable thead th { border-bottom: 1px solid var(--borda) !important; font-weight: 600; }
+table.dataTable tbody tr { background: var(--superficie) !important; }
+table.dataTable tbody td { border-top: 1px solid var(--borda) !important; vertical-align: top; }
+table.dataTable tbody tr.selected > * { box-shadow: inset 0 0 0 9999px var(--destaque-claro) !important; color: var(--texto) !important; }
+.dataTables_wrapper .dataTables_info, .dataTables_wrapper .dataTables_filter label { color: var(--texto-suave) !important; }
+
+.apo-tabela-simples { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.apo-tabela-simples th, .apo-tabela-simples td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--borda); vertical-align: top; }
+.apo-tabela-simples th { font-weight: 600; color: var(--texto-suave); font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; }
+.apo-tabela-simples td.numero, .apo-tabela-simples th.numero { text-align: right; font-variant-numeric: tabular-nums; }
+
+.apo-formula { font-family: "Cambria Math", Georgia, serif; font-size: 1.1rem; background: var(--superficie-2);
+  border-radius: 8px; padding: 10px 14px; margin: 8px 0; overflow-x: auto; }
+
+/* modal (aviso de sessão etc.) */
+.modal-content { background: var(--superficie); color: var(--texto); border-color: var(--borda); }
+
+@media (max-width: 640px) {
+  .apo-cartao { padding: 18px 16px; }
+  .apo-etapas li { flex-basis: 45%; }
+  .apo-topo-acoes .email { display: none; }
+}
+
+/* tabelas largas rolam dentro do cartão em vez de vazar */
+.apo-rolagem { overflow-x: auto; }
+.apo-tabela-simples td { overflow-wrap: break-word; word-break: normal; }
+.apo-tabela-simples td.numero { white-space: nowrap; }
+.apo-tabela-simples td:first-child { min-width: 160px; }

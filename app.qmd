@@ -9,6 +9,15 @@ format:
 server: shiny
 ---
 
+```{r}
+#| include: false
+pacotes <- c("shiny", "bslib", "DBI", "RSQLite", "xml2", "readr", "stringi",
+             "sodium", "DT", "htmltools", "knitr", "rmarkdown")
+faltando <- setdiff(pacotes, rownames(installed.packages()))
+if (length(faltando)) install.packages(faltando)
+invisible(lapply(pacotes, library, character.only = TRUE))
+```
+
 <!--
   PROMETHEUS: documento Quarto que executa a aplicação Shiny.
   Para rodar:  quarto serve app.qmd

@@ -19,9 +19,7 @@ invisible(lapply(pacotes, library, character.only = TRUE))
 ```
 
 <!--
-  PROMETHEUS: documento Quarto que executa a aplicação Shiny.
-  Para rodar:  quarto serve app.qmd
-  O documento só monta a página; toda a lógica está nos arquivos da pasta R/.
+  PROMETHEUS: O documento só monta a página; toda a lógica está nos arquivos da pasta R/.
 -->
 
 ```{r}

@@ -124,7 +124,7 @@ O sistema foi desenvolvido considerando os seguintes cuidados:
     - Se possível, deve ter senha de segurança para entrar (não sei se é possível)
   
 ## Prazo de Entrega
-01/12/2026
+03/12/2026
 
 ## Desenvolvedores do Projeto
 - João Vitor Expedito Silva de Oliveira RA: 294836

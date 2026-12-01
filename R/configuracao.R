@@ -70,7 +70,8 @@ parametros_acesso <- list(
   minutos_bloqueio = 15,
   minutos_inatividade = 30, # sessão encerrada após este tempo sem uso
   # Nome da variável de ambiente que guarda o HASH da senha geral (nunca a senha)
-  variavel_hash_senha = "APOTHEOSIS_SENHA_HASH"
+  variavel_hash_senha = "$7$C6..../....hVKZX.JZ5UzBCMq21dB3l346Qv2fTFmWEB
+sRKw9SFCC$xKBqvaMHNme9w5bY5iPUqOLUV7jtikUxZmeR/MzuG13"
 )
 
 # -----------------------------------------------------------------------------

@@ -34,7 +34,8 @@ validar_email_institucional <- function(email,
 }
 
 hash_senha_configurado <- function() {
-  Sys.getenv(parametros_acesso$variavel_hash_senha, unset = "")
+  hash <- Sys.getenv(parametros_acesso$variavel_hash_senha, unset = "")
+  if (nzchar(hash)) hash else parametros_acesso$hash_senha_padrao
 }
 
 conferir_senha_geral <- function(senha, hash = hash_senha_configurado()) {

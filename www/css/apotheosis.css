@@ -184,3 +184,6 @@ table.dataTable tbody tr.selected > * { box-shadow: inset 0 0 0 9999px var(--des
 .apo-tabela-simples td { overflow-wrap: break-word; word-break: normal; }
 .apo-tabela-simples td.numero { white-space: nowrap; }
 .apo-tabela-simples td:first-child { min-width: 160px; }
+
+/* filtros da tabela de seleção (área e revista) */
+.apo-filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 16px; margin-top: 16px; }

@@ -524,6 +524,7 @@ servidor_principal <- function(input, output, session) {
           "A seleção automática marcou até ", parametros_avaliacao$maximo_artigos,
           " artigos com maior percentil. Clique nas linhas para marcar ou desmarcar."),
         uiOutput("painel_pontuacao"),
+        uiOutput("filtros_selecao"),
         DT::DTOutput("tabela_selecao"),
         div(style = "margin-top:10px",
             actionButton("restaurar_selecao", "Restaurar seleção automática", class = "btn-link-discreto"))),
@@ -589,7 +590,55 @@ servidor_principal <- function(input, output, session) {
     tabela <- estado$tabela
     req(tabela)
     selecionaveis <- tabela[artigos_selecionaveis(tabela), ]
+    
+    # Filtro por área: mantém os artigos cujo periódico aparece nessa área
+    # do Scimago em algum ano de 2022 a 2025
+    area <- input$filtro_area
+    if (!is.null(area) && area != "todas") {
+      areas <- areas_por_periodico()
+      selecionaveis <- selecionaveis[
+        selecionaveis$source_id_final %in% areas$source_id[areas$area == area], ]
+    }
+    # Filtro por revista (título do periódico no Scimago)
+    revista <- input$filtro_revista
+    if (!is.null(revista) && revista != "todas") {
+      selecionaveis <- selecionaveis[selecionaveis$titulo_scimago %in% revista, ]
+    }
     selecionaveis[order(-selecionaveis$percentil_maximo, selecionaveis$artigo_id), ]
+  })
+  
+  # Áreas em que cada periódico aparece (já buscadas no banco junto com os
+  # indicadores; o filtro não faz nenhuma consulta nova)
+  areas_por_periodico <- reactive({
+    indicadores <- estado$identificacao$indicadores
+    req(indicadores)
+    unique(indicadores[, c("source_id", "area")])
+  })
+  
+  output$filtros_selecao <- renderUI({
+    tabela <- estado$tabela
+    req(tabela)
+    selecionaveis <- tabela[artigos_selecionaveis(tabela), ]
+    areas <- areas_por_periodico()
+    todas_areas <- dbGetQuery(conexao, "SELECT nome FROM areas ORDER BY nome")$nome
+    quantidade <- vapply(todas_areas, function(area) {
+      sum(selecionaveis$source_id_final %in% areas$source_id[areas$area == area])
+    }, integer(1))
+    opcoes_area <- setNames(todas_areas, sprintf("%s (%d artigo%s)", todas_areas, quantidade,
+                                                 ifelse(quantidade == 1, "", "s")))
+    opcoes_revista <- sort(unique(selecionaveis$titulo_scimago))
+    tagList(
+      div(class = "apo-filtros",
+          selectInput("filtro_area", "Filtrar por área",
+                      choices = c("Todas as áreas" = "todas", opcoes_area),
+                      selected = isolate(input$filtro_area)),
+          selectInput("filtro_revista", "Filtrar por revista",
+                      choices = c("Todas as revistas" = "todas", opcoes_revista),
+                      selected = isolate(input$filtro_revista))),
+      p(class = "pequeno texto-suave",
+        "Os filtros mudam só o que aparece na tabela. Os artigos já marcados continuam ",
+        "selecionados e a pontuação não muda.")
+    )
   })
 
   output$tabela_selecao <- DT::renderDT({
@@ -605,13 +654,15 @@ servidor_principal <- function(input, output, session) {
     DT::datatable(exibicao, rownames = FALSE,
                   selection = list(mode = "multiple", selected = linhas_selecionadas),
                   options = list(dom = "t", paging = FALSE, ordering = FALSE,
-                                 language = list(emptyTable = "Nenhum artigo selecionável no período.")))
+                                 language = list(emptyTable = "Nenhum artigo com periódico nesta área ou revista.")))
   })
   proxy_tabela <- DT::dataTableProxy("tabela_selecao")
 
   observeEvent(input$tabela_selecao_rows_selected, ignoreNULL = FALSE, {
     dados <- artigos_para_selecao()
-    escolhidos <- dados$artigo_id[input$tabela_selecao_rows_selected]
+    # artigos marcados que o filtro está escondendo continuam selecionados
+    escondidos <- setdiff(estado$selecao, dados$artigo_id)
+    escolhidos <- c(escondidos, dados$artigo_id[input$tabela_selecao_rows_selected])
     if (length(escolhidos) > parametros_avaliacao$maximo_artigos) {
       showNotification(sprintf("Selecione no máximo %d artigos.", parametros_avaliacao$maximo_artigos),
                        type = "warning")
@@ -641,6 +692,7 @@ servidor_principal <- function(input, output, session) {
                if (pontuacao$atingiu) "Atinge o critério" else "Não atinge o critério")),
       barra_pontuacao(pontuacao$pontuacao),
       div(class = "pequeno texto-suave", pontuacao$memoria),
+      explicacao_pontuacao(),
       if (length(estado$observacoes_selecao)) aviso(tipo = "alerta", estado$observacoes_selecao)
     )
   })
@@ -717,9 +769,7 @@ servidor_principal <- function(input, output, session) {
       div(class = "apo-cartao",
         h3("Pendências"),
         if (length(resultado$pendencias) == 0) p("Nenhuma pendência registrada.")
-        else tags$ul(class = "apo-lista", lapply(resultado$pendencias, tags$li)),
-        h3("Limitações"),
-        tags$ul(class = "apo-lista pequeno texto-suave", lapply(resultado$limitacoes, tags$li))),
+        else tags$ul(class = "apo-lista", lapply(resultado$pendencias, tags$li))),
       div(class = "apo-botoes",
           div(actionButton("voltar_artigos", "Alterar seleção", class = "btn-secundario"), " ",
               actionButton("nova_avaliacao", "Nova avaliação", class = "btn-link-discreto")),

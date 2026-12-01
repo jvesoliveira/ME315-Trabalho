@@ -201,11 +201,6 @@ if (length(resultado$pendencias) == 0) {
 }
 ```
 
-## Limitações e metodologia
-
-```{r}
-#| results: asis
-cat(paste0("- ", escapar(resultado$limitacoes), collapse = "\n"), "\n")
-```
+## Fonte dos dados
 
 Fonte dos indicadores: SCImago Journal Rank (scimagojr.com), arquivos por área de `r min(resultado$parametros$anos_sjr)` a `r max(resultado$parametros$anos_sjr)`. Relatório gerado pelo Project Apotheosis (ME315, UNICAMP).

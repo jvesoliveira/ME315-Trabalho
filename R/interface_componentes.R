@@ -105,3 +105,20 @@ formatar_data <- function(data) ifelse(is.na(data), "-", format(as.Date(data), "
 # queremos; por isso o aviso é silenciado.
 campo_data <- function(...) suppressWarnings(dateInput(..., weekstart = 0))
 campo_periodo <- function(...) suppressWarnings(dateRangeInput(..., weekstart = 0))
+
+# Explicação curta da pontuação, conforme o Case
+explicacao_pontuacao <- function() {
+  div(class = "apo-aviso",
+      strong("Como a pontuação é calculada"),
+      tags$ul(class = "apo-lista pequeno",
+              tags$li(HTML("<b>P = p<sub>1</sub> + p<sub>2</sub> + p<sub>3</sub> + p<sub>4</sub></b>: ",
+                           "soma das notas dos até 4 artigos selecionados (Artigo X do Case).")),
+              tags$li(HTML("<b>Nota do artigo (p<sub>i</sub>)</b>: maior percentil do periódico entre ",
+                           "todas as áreas do Scimago e os anos de 2022 a 2025.")),
+              tags$li(HTML("<b>Percentil</b>: posição do SJR do periódico dentro da sua área e do seu ano, ",
+                           "de 0 (menor SJR) a 1 (maior SJR).")),
+              tags$li(HTML("Só somam pontos os artigos com nota <b>maior ou igual a 0,25</b>; os demais contam zero.")),
+              tags$li(HTML("O critério é atingido quando <b>P &ge; 1,25</b>."))
+      )
+  )
+}

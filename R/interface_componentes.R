@@ -32,7 +32,7 @@ nomes_etapas <- c("Currículo Lattes", "Complementos", "Período", "Artigos", "R
 
 componente_topo <- function(email) {
   tags$header(class = "apo-topo", div(class = "apo-container",
-    div(class = "marca", "Project Apotheosis",
+    div(class = "marca", "PROMETHEUS",
         tags$small("Critério de pontuação · credenciamento docente")),
     div(class = "apo-topo-acoes",
         span(class = "email", email),
@@ -54,7 +54,7 @@ componente_login <- function(mensagem = NULL, email = NULL) {
     div(style = "text-align:right", tags$button(id = "alternar_tema", type = "button",
                                                 class = "btn btn-link-discreto", "◐ Tema")),
     div(class = "apo-cartao",
-      h2("Project Apotheosis"),
+      h2("PROMETHEUS"),
       div(class = "subtitulo", "Avaliação do critério de pontuação para credenciamento docente"),
       textInput("login_email", "E-mail institucional", value = if (is.null(email)) "" else email,
                 placeholder = "nome@unicamp.br"),

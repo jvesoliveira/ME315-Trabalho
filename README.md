@@ -22,7 +22,7 @@ O projeto busca automatizar e facilitar a seleção de artigos e apresentar os r
 2. Extraia os arquivos em seu computador.
 3. Abra o projeto no RStudio.
 4. Execute o arquivo `app.qmd`.
-5. Clique em **Run** e aguarde o carregamento do site.
+5. Clique em **Run Document** e aguarde o carregamento do site.
 
 Após a inicialização, o sistema estará disponível no navegador.
 

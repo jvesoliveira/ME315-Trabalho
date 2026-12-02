@@ -27,6 +27,9 @@ O projeto busca automatizar e facilitar a seleção de artigos e apresentar os r
 
 Após a inicialização, o sistema estará disponível no navegador.
 
+<<<<<<< HEAD
+(OBS: Caso o `Run Document` não execute de primeira, **execute o primeiro chunck** e depois `Run Document`)
+=======
 (OBS: Caso o **Run Document** não execute de primeira, rode o primeiro chunck de `app.qmd` e depois **Run Document**.
 
 

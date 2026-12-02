@@ -1,0 +1,875 @@
+---
+title: "Construção do banco de dados do Scimago"
+lang: pt-BR
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-location: left
+    toc-title: "Passos"
+    toc-depth: 2
+    number-sections: false
+    embed-resources: true
+    df-print: kable
+    code-copy: true
+execute:
+  echo: true
+  warning: true
+---
+
+```{r}
+#| label: configuracao
+#| include: false
+# ----------------------------------------------------------------------------
+# Preparação: carrega o projeto e define ajudantes para
+# mostrar os resultados das conferências.
+# ----------------------------------------------------------------------------
+# Este arquivo fica em scripts/. Os caminhos são montados a partir da raiz do
+# projeto, para funcionar tanto no RStudio quanto no Render.
+raiz <- normalizePath(if (file.exists("R/carregar_modulos.R")) "." else "..")
+source(file.path(raiz, "R", "carregar_modulos.R"), encoding = "UTF-8")
+carregar_modulos(raiz) # carrega DBI, RSQLite e as funções do projeto
+
+caminho_banco <- parametros_sistema$caminho_banco
+if (!grepl("^(/|[A-Za-z]:)", caminho_banco)) caminho_banco <- file.path(raiz, caminho_banco)
+pasta_scimago <- file.path(raiz, parametros_sistema$pasta_scimago)
+
+knitr::opts_knit$set(sql.max.print = 30) # linhas mostradas por chunk {sql}
+
+# Caixa verde (deu certo) ou vermelha (problema) no HTML
+caixa <- function(ok, texto_ok, texto_erro = texto_ok) {
+  tipo <- if (ok) "tip" else "important"
+  titulo <- if (ok) "Conferido" else "Problema"
+  cat(sprintf("\n\n::: {.callout-%s}\n## %s\n%s\n:::\n\n", tipo, titulo,
+              if (ok) texto_ok else texto_erro))
+}
+linhas <- function(tabela) dbGetQuery(conexao, paste("SELECT COUNT(*) AS n FROM", tabela))$n
+milhar <- function(x) format(x, big.mark = ".", decimal.mark = ",")
+```
+
+::: {.callout-note}
+## O que é este documento
+
+Ele **constrói o banco `project_apotheosis.sqlite`**, que a aplicação consulta.
+Toda a manipulação dos dados do Scimago é feita em **SQL**, enviado ao SQLite
+pelo R com os pacotes `DBI` e `RSQLite`.
+
+Cada passo abaixo tem sempre o mesmo formato:
+
+1. **O que faz**: explicação em português, sem código;
+2. **SQL**: o comando que vai para o banco (blocos cinza);
+3. **Resultado**: o que o banco devolveu, e uma caixa verde quando a conferência passa.
+
+Os blocos de código R auxiliar ficam recolhidos. Clique em **"Código R"** para
+abrir.
+:::
+
+::: {.callout-warning}
+## Antes de rodar
+
+- **Feche a aplicação**: o banco é apagado e montado de novo.
+- Para reconstruir: abra este arquivo no RStudio e clique em **Render**
+  (leva uns 15 segundos). Ou rode passo a passo com o botão ▶ de cada bloco.
+:::
+
+## Mapa dos passos
+
+| Passo | O que acontece | Tabela resultante |
+|:-:|---|---|
+| 1 | Conectar ao arquivo do banco | — |
+| 2 | Apagar as tabelas antigas e criar as tabelas vazias | todas (vazias) |
+| 3 | Ler os 108 CSVs, sem alterar nada | `scimago_bruto` (temporária) |
+| 4 | Procurar problemas nos dados de entrada | — |
+| 5 | Limpar e converter os tipos | `scimago_periodicos` (view) |
+| 6 | Áreas | `areas` |
+| 7 | Periódicos e títulos | `periodicos` |
+| 8 | ISSNs | `issns` |
+| 9 | SJR por ano | `sjr_anual` |
+| 10 | Periódico × ano × área | `classificacoes` |
+| 11 | Registro da importação | `arquivos_importados` |
+| 12 | **Percentis (PERCENTRANK.INC)** | `classificacoes.percentil` |
+| 13 | Conferência final | — |
+| 14 | Fechar | — |
+
+Como as tabelas se ligam:
+
+| Tabela | Uma linha para cada... | Aponta para |
+|---|---|---|
+| `areas` | área do Scimago (27) | — |
+| `periodicos` | periódico (`source_id` = Sourceid do Scimago) | — |
+| `issns` | ISSN (1 ou 2 por periódico) | `periodicos` |
+| `sjr_anual` | periódico × ano (SJR e quartil) | `periodicos` |
+| `classificacoes` | periódico × ano × área, **com o percentil** | `periodicos`, `areas` |
+| `arquivos_importados` | CSV lido (auditoria) | `areas` |
+
+---
+
+## Passo 1. Conectar ao banco
+
+**O que faz.** Abre o arquivo `project_apotheosis.sqlite` (se não existir, é
+criado). A partir daqui, o objeto `conexao` é o "canal" por onde todo SQL
+passa.
+
+```{r}
+#| label: conectar
+#| code-fold: true
+#| code-summary: "Código R"
+conexao <- conectar_banco(caminho_banco) # dbConnect + PRAGMA foreign_keys = ON
+```
+
+```{r}
+#| label: conectar-ok
+#| echo: false
+#| results: asis
+caixa(dbIsValid(conexao), paste0("Conectado a `", basename(caminho_banco), "`."))
+```
+
+## Passo 2. Apagar as tabelas antigas e criar as vazias
+
+**O que faz.** Apaga as tabelas que já existiam (primeiro as que *apontam*
+para outras) e cria de novo as 8 tabelas, vazias. Os comandos
+`CREATE TABLE` ficam em `R/conexao_banco.R`, porque os testes automáticos
+usam o mesmo esquema. Abaixo, o SQL de cada tabela **lido do próprio banco**.
+
+```{r}
+#| label: apagar-criar
+#| code-fold: true
+#| code-summary: "Código R"
+for (tabela in c("avaliacoes_artigos", "avaliacoes", "classificacoes", "sjr_anual",
+                 "issns", "arquivos_importados", "periodicos", "areas")) {
+  dbExecute(conexao, paste("DROP TABLE IF EXISTS", tabela))
+}
+criar_esquema(conexao) # executa os CREATE TABLE de comandos_criacao_esquema
+```
+
+**SQL das tabelas criadas:**
+
+```{r}
+#| label: mostrar-esquema
+#| echo: false
+#| results: asis
+esquema <- dbGetQuery(conexao, "
+  SELECT sql FROM sqlite_master
+  WHERE type = 'table' AND sql IS NOT NULL
+    AND name IN ('areas', 'periodicos', 'issns', 'sjr_anual', 'classificacoes',
+                 'arquivos_importados')
+  ORDER BY rowid")
+cat("```sql\n", paste0(esquema$sql, ";", collapse = "\n\n"), "\n```\n", sep = "")
+```
+
+```{r}
+#| label: criar-ok
+#| echo: false
+#| results: asis
+tabelas <- dbListTables(conexao)
+caixa(length(tabelas) == 8 && all(sapply(tabelas, linhas) == 0),
+      "As 8 tabelas existem e estão vazias.")
+```
+
+## Passo 3. Ler os 108 CSVs
+
+**O que faz.** Esta é a única leitura feita pelo R. Cada CSV do Scimago
+(`data/scimago/`) é lido **sem alterar nada** (tudo como texto), o R confere
+se as 26 colunas estão na ordem esperada, e acrescenta 3 colunas tiradas do
+nome do arquivo: `arquivo`, `ano` e `area`.
+
+Exemplo de nome: `scimagojr 2022 Subject Area - Chemistry.csv` → ano 2022,
+área Chemistry.
+
+Tudo vai para uma tabela **temporária** chamada `scimago_bruto`. Ela só existe
+enquanto a conexão está aberta, então não ocupa espaço no arquivo final.
+
+```{r}
+#| label: ler-csvs
+#| code-fold: true
+#| code-summary: "Código R"
+arquivos <- listar_arquivos_scimago(pasta_scimago)
+carregar_scimago_bruto(conexao, pasta_scimago) # read.table (R base) + dbWriteTable
+```
+
+**SQL: as 5 primeiras linhas da tabela de entrada**
+
+```{sql, connection = conexao}
+SELECT arquivo, ano, area, sourceid, title, type, issn, sjr, sjr_best_quartile
+FROM scimago_bruto
+LIMIT 5
+```
+
+```{r}
+#| label: ler-ok
+#| echo: false
+#| results: asis
+caixa(nrow(arquivos) == 108,
+      sprintf("%d arquivos lidos, %s linhas na tabela `scimago_bruto`.",
+              nrow(arquivos), milhar(linhas("scimago_bruto"))),
+      sprintf("Foram encontrados %d arquivos (eram esperados 108).", nrow(arquivos)))
+```
+
+## Passo 4. Procurar problemas nos dados de entrada
+
+**O que faz.** Antes de montar as tabelas, procura problemas que deixariam o
+resultado errado. Primeiro um panorama por ano:
+
+```{sql, connection = conexao}
+SELECT ano,
+       COUNT(DISTINCT area)      AS areas,
+       COUNT(*)                  AS linhas,
+       SUM(type <> 'journal')    AS nao_sao_journal,
+       COUNT(DISTINCT sourceid)  AS periodicos_distintos
+FROM scimago_bruto
+GROUP BY ano
+ORDER BY ano
+```
+
+Depois, 4 consultas que procuram problemas. **Cada uma precisa voltar com
+zero linhas.** Se alguma encontrar algo, a construção para aqui.
+
+```{r}
+#| label: conferencias-entrada
+#| echo: false
+problemas <- c(
+  "Sourceid vazio ou com algo que não é número" = "
+SELECT arquivo, sourceid FROM scimago_bruto
+WHERE sourceid = '' OR sourceid GLOB '*[^0-9]*'",
+
+  "O mesmo periódico duas vezes no mesmo arquivo" = "
+SELECT sourceid, ano, area, COUNT(*) AS vezes
+FROM scimago_bruto
+GROUP BY sourceid, ano, area
+HAVING COUNT(*) > 1",
+
+  "SJR que não é número (o esperado é algo como '9,137')" = "
+SELECT arquivo, sourceid, sjr FROM scimago_bruto
+WHERE TRIM(sjr) <> '' AND REPLACE(TRIM(sjr), ',', '') GLOB '*[^0-9]*'",
+
+  "SJR diferente entre áreas no mesmo ano" = "
+SELECT sourceid, ano, COUNT(DISTINCT sjr) AS valores_diferentes
+FROM scimago_bruto
+WHERE type = 'journal'
+GROUP BY sourceid, ano
+HAVING COUNT(DISTINCT sjr) > 1"
+)
+encontrados <- sapply(problemas, function(sql) nrow(dbGetQuery(conexao, sql)))
+```
+
+```{r}
+#| label: mostrar-conferencias
+#| echo: false
+#| results: asis
+for (i in seq_along(problemas)) {
+  cat(sprintf("\n**%d. %s**\n\n```sql%s\n```\n\nLinhas encontradas: **%d** %s\n",
+              i, names(problemas)[i], problemas[[i]], encontrados[i],
+              if (encontrados[i] == 0) "✔" else "✘"))
+}
+caixa(all(encontrados == 0),
+      "Nenhum problema nos dados de entrada.",
+      "Há problemas na entrada (veja acima). A construção foi interrompida.")
+```
+
+```{r}
+#| label: parar-se-problema
+#| include: false
+stopifnot(all(encontrados == 0))
+```
+
+::: {.callout-note collapse="true"}
+## Por que a 4ª conferência importa?
+
+O SJR é uma nota **do periódico no ano**: ele não depende da área. Se um
+mesmo periódico aparecesse com SJR diferente em duas áreas, guardar o SJR uma
+vez só por ano (tabela `sjr_anual`) estaria errado.
+:::
+
+## Passo 5. Limpar e converter os tipos
+
+**O que faz.** Cria uma *view* (uma consulta com nome, sem copiar dados)
+chamada `scimago_periodicos`, que:
+
+- deixa **só os periódicos** (`type = 'journal'`). Conferências e séries de livros ficam de fora;
+- converte o `Sourceid` de texto para número inteiro;
+- converte o SJR de `'9,137'` para `9.137`: troca a vírgula por ponto (`REPLACE`) e converte (`CAST`). **SJR vazio fica vazio (`NULL`), não vira zero**;
+- troca o quartil `''` ou `'-'` por vazio (`NULL`);
+- cria `area_consta`: vale 1 se a área do arquivo aparece na coluna `Areas` do periódico (decisão A do projeto).
+
+```{sql, connection = conexao}
+CREATE TEMP VIEW scimago_periodicos AS
+SELECT arquivo,
+       ano,
+       area,
+       CAST(sourceid AS INTEGER)                                   AS source_id,
+       title                                                       AS titulo,
+       type                                                        AS tipo,
+       issn                                                        AS issn_texto,
+       NULLIF(publisher, '')                                       AS editora,
+       CAST(REPLACE(NULLIF(TRIM(sjr), ''), ',', '.') AS REAL)      AS sjr,
+       CASE WHEN sjr_best_quartile IN ('', '-') THEN NULL
+            ELSE sjr_best_quartile END                             AS quartil,
+       country                                                     AS pais,
+       categories                                                  AS categorias,
+       areas                                                       AS areas_coluna,
+       INSTR(';' || REPLACE(areas, '; ', ';') || ';',
+             ';' || area || ';') > 0                               AS area_consta
+FROM scimago_bruto
+WHERE type = 'journal'
+```
+
+**Resultado: antes e depois**, para um periódico que está em várias áreas no
+mesmo ano (Nature Materials, 2022). Repare que o SJR passou de texto
+(`'13,874'`) para número (`13.874`).
+
+```{sql, connection = conexao}
+SELECT b.area, b.sjr AS sjr_no_csv, v.sjr AS sjr_convertido, v.area_consta, b.areas AS coluna_areas
+FROM scimago_bruto AS b
+INNER JOIN scimago_periodicos AS v
+        ON v.arquivo = b.arquivo AND v.source_id = CAST(b.sourceid AS INTEGER)
+WHERE b.sourceid = '17854' AND b.ano = 2022
+```
+
+```{r}
+#| label: limpeza-ok
+#| echo: false
+#| results: asis
+descartadas <- linhas("scimago_bruto") - linhas("scimago_periodicos")
+caixa(TRUE, sprintf("%s linhas de periódicos; %s linhas que não são `journal` ficaram de fora.",
+                    milhar(linhas("scimago_periodicos")), milhar(descartadas)))
+```
+
+## Passo 6. Tabela `areas`
+
+**O que faz.** Uma linha por área, numeradas em ordem alfabética.
+`ROW_NUMBER()` dá o número de cada linha.
+
+```{sql, connection = conexao}
+INSERT INTO areas (area_id, nome)
+SELECT ROW_NUMBER() OVER (ORDER BY area) AS area_id,
+       area                              AS nome
+FROM (SELECT DISTINCT area FROM scimago_periodicos)
+```
+
+```{sql, connection = conexao}
+SELECT * FROM areas
+```
+
+```{r}
+#| label: areas-ok
+#| echo: false
+#| results: asis
+caixa(linhas("areas") == 27, "27 áreas gravadas.",
+      sprintf("%d áreas gravadas (eram esperadas 27).", linhas("areas")))
+```
+
+## Passo 7. Tabela `periodicos`
+
+**O que faz.** Um registro por periódico (`source_id`). Um periódico aparece
+em vários anos e áreas, então escolhemos **a linha do ano mais recente**
+(empate: a primeira área em ordem alfabética).
+
+Como: `ROW_NUMBER() OVER (PARTITION BY source_id ORDER BY ano DESC, area)`
+numera as linhas **de cada periódico** (1, 2, 3...), começando pela mais
+recente, e ficamos só com a número 1.
+
+```{sql, connection = conexao}
+INSERT INTO periodicos (source_id, titulo, titulo_padronizado, editora, tipo, pais,
+                        areas_atuais, categorias_atuais)
+SELECT source_id, titulo, '' AS titulo_padronizado, editora, tipo, pais,
+       areas_coluna, categorias
+FROM (
+  SELECT *,
+         ROW_NUMBER() OVER (PARTITION BY source_id ORDER BY ano DESC, area) AS ordem
+  FROM scimago_periodicos
+)
+WHERE ordem = 1
+```
+
+### 7b. Limpar os títulos (a única limpeza feita em R)
+
+**O que faz.** Alguns títulos vêm com códigos HTML (`PM&amp;R`,
+`Revista cl&#x00ed;nica`). Além disso, para achar o periódico pelo título do
+Lattes, precisamos de uma versão sem acentos, maiúsculas e pontuação. O
+SQLite não tem função para isso, então o R calcula (funções de
+`R/padronizacao.R`, as mesmas usadas no Lattes) e grava numa tabela
+temporária `titulos_limpos`. Em seguida, o SQL atualiza a tabela.
+
+```{r}
+#| label: titulos
+#| code-fold: true
+#| code-summary: "Código R"
+titulos <- dbGetQuery(conexao, "SELECT source_id, titulo FROM periodicos")
+titulos$titulo_limpo <- decodificar_entidades_html(titulos$titulo)
+titulos$titulo_padronizado <- padronizar_titulo(titulos$titulo_limpo)
+dbWriteTable(conexao, "titulos_limpos",
+             titulos[, c("source_id", "titulo_limpo", "titulo_padronizado")],
+             temporary = TRUE, overwrite = TRUE)
+```
+
+```{sql, connection = conexao}
+UPDATE periodicos
+SET titulo             = t.titulo_limpo,
+    titulo_padronizado = t.titulo_padronizado
+FROM titulos_limpos AS t
+WHERE t.source_id = periodicos.source_id
+```
+
+**Resultado: títulos que tinham códigos HTML**
+
+```{sql, connection = conexao}
+SELECT t.source_id, p.titulo AS antes, t.titulo_limpo AS depois, t.titulo_padronizado
+FROM titulos_limpos AS t
+INNER JOIN scimago_periodicos AS p ON p.source_id = t.source_id
+WHERE p.titulo LIKE '%&%;%'
+GROUP BY t.source_id
+LIMIT 5
+```
+
+```{r}
+#| label: periodicos-ok
+#| echo: false
+#| results: asis
+sem_titulo <- dbGetQuery(conexao, "SELECT COUNT(*) AS n FROM periodicos WHERE titulo_padronizado = ''")$n
+caixa(sem_titulo == 0,
+      sprintf("%s periódicos gravados, todos com título padronizado.", milhar(linhas("periodicos"))),
+      sprintf("%d periódicos ficaram sem título padronizado.", sem_titulo))
+```
+
+## Passo 8. Tabela `issns`
+
+**O que faz.** A coluna `Issn` do CSV pode ter mais de um ISSN, separados por
+vírgula: `"15206890, 00092665"`. Precisamos de **uma linha por ISSN**.
+
+Como: uma consulta **recursiva** (`WITH RECURSIVE`). Ela repete a mesma
+operação até o texto acabar:
+
+| Rodada | Pedaço guardado | Resto do texto |
+|:-:|---|---|
+| 0 | — | `15206890, 00092665,` |
+| 1 | `15206890` | ` 00092665,` |
+| 2 | `00092665` | *(vazio: para)* |
+
+No fim, cada pedaço é padronizado (sem hífen e espaços, `x` maiúsculo) e só
+fica o que tem formato de ISSN: 7 dígitos e um dígito ou `X`. O `-` que o
+Scimago usa para "sem ISSN" é descartado.
+
+```{sql, connection = conexao}
+INSERT INTO issns (issn, source_id)
+WITH RECURSIVE pedacos (source_id, issn, resto) AS (
+  -- rodada 0: o texto do ISSN do registro escolhido para cada periódico
+  SELECT p.source_id, '', b.issn_texto || ','
+  FROM periodicos AS p
+  INNER JOIN (
+    SELECT source_id, issn_texto,
+           ROW_NUMBER() OVER (PARTITION BY source_id ORDER BY ano DESC, area) AS ordem
+    FROM scimago_periodicos
+  ) AS b ON b.source_id = p.source_id AND b.ordem = 1
+  UNION ALL
+  -- próxima rodada: guarda o que vem antes da vírgula, continua com o resto
+  SELECT source_id,
+         SUBSTR(resto, 1, INSTR(resto, ',') - 1),
+         SUBSTR(resto, INSTR(resto, ',') + 1)
+  FROM pedacos
+  WHERE resto <> ''
+)
+SELECT DISTINCT
+       UPPER(REPLACE(REPLACE(TRIM(issn), '-', ''), ' ', '')) AS issn,
+       source_id
+FROM pedacos
+WHERE UPPER(REPLACE(REPLACE(TRIM(issn), '-', ''), ' ', ''))
+      GLOB '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9X]'
+```
+
+**Resultado: um periódico com 2 ISSNs e outro com 1**
+
+```{sql, connection = conexao}
+SELECT i.issn, i.source_id, p.titulo
+FROM issns AS i
+INNER JOIN periodicos AS p ON p.source_id = i.source_id
+WHERE i.source_id IN (23340, 21100826569)
+```
+
+```{r}
+#| label: issns-ok
+#| echo: false
+#| results: asis
+caixa(TRUE, sprintf("%s ISSNs gravados.", milhar(linhas("issns"))))
+```
+
+## Passo 9. Tabela `sjr_anual`
+
+**O que faz.** Guarda o SJR e o quartil de cada periódico em cada ano. Como o
+SJR é o mesmo em todas as áreas (conferido no passo 4), basta **uma linha
+por periódico e ano**.
+
+```{sql, connection = conexao}
+INSERT INTO sjr_anual (source_id, ano, sjr, quartil)
+SELECT source_id, ano, sjr, quartil
+FROM (
+  SELECT source_id, ano, sjr, quartil,
+         ROW_NUMBER() OVER (PARTITION BY source_id, ano ORDER BY area) AS ordem
+  FROM scimago_periodicos
+)
+WHERE ordem = 1
+```
+
+```{sql, connection = conexao}
+SELECT * FROM sjr_anual WHERE source_id = 23340 ORDER BY ano
+```
+
+```{r}
+#| label: sjr-ok
+#| echo: false
+#| results: asis
+sem_sjr <- dbGetQuery(conexao, "SELECT COUNT(*) AS n FROM sjr_anual WHERE sjr IS NULL")$n
+caixa(TRUE, sprintf("%s linhas gravadas; %s sem SJR no CSV (ficam vazias, não viram zero).",
+                    milhar(linhas("sjr_anual")), milhar(sem_sjr)))
+```
+
+## Passo 10. Tabela `classificacoes`
+
+**O que faz.** Uma linha para cada **periódico × ano × área**. É nesta tabela
+que o percentil vai ficar (por enquanto vazio). O nome da área vira o número
+(`area_id`) com um `JOIN` na tabela `areas`.
+
+```{sql, connection = conexao}
+INSERT INTO classificacoes (source_id, ano, area_id, area_consta_na_coluna_areas,
+                            percentil_exato, percentil)
+SELECT s.source_id, s.ano, a.area_id, s.area_consta, NULL, NULL
+FROM scimago_periodicos AS s
+INNER JOIN areas AS a ON a.nome = s.area
+```
+
+```{r}
+#| label: classificacoes-ok
+#| echo: false
+#| results: asis
+caixa(linhas("classificacoes") == linhas("scimago_periodicos"),
+      sprintf("%s linhas: uma para cada linha de periódico dos CSVs.",
+              milhar(linhas("classificacoes"))),
+      "O número de linhas não bate com a entrada.")
+```
+
+## Passo 11. Tabela `arquivos_importados`
+
+**O que faz.** Registro de auditoria: para cada CSV, quantas linhas tinha,
+quantas foram descartadas por não serem `journal` e quantas vieram sem SJR.
+
+```{sql, connection = conexao}
+INSERT INTO arquivos_importados (arquivo, ano, area_id, linhas_lidas,
+                                 linhas_descartadas_tipo, linhas_sem_sjr, importado_em)
+SELECT b.arquivo, b.ano, a.area_id,
+       COUNT(*)                                          AS linhas_lidas,
+       SUM(b.type <> 'journal')                          AS linhas_descartadas_tipo,
+       SUM(b.type = 'journal' AND TRIM(b.sjr) = '')      AS linhas_sem_sjr,
+       STRFTIME('%Y-%m-%d %H:%M:%S', 'now', 'localtime') AS importado_em
+FROM scimago_bruto AS b
+INNER JOIN areas AS a ON a.nome = b.area
+GROUP BY b.arquivo, b.ano, a.area_id
+```
+
+```{sql, connection = conexao}
+SELECT arquivo, linhas_lidas, linhas_descartadas_tipo, linhas_sem_sjr
+FROM arquivos_importados
+ORDER BY linhas_descartadas_tipo DESC, linhas_sem_sjr DESC
+LIMIT 5
+```
+
+```{r}
+#| label: arquivos-ok
+#| echo: false
+#| results: asis
+caixa(linhas("arquivos_importados") == 108, "108 arquivos registrados.")
+```
+
+## Passo 12. Percentis (o PERCENTRANK.INC do Excel)
+
+**O que faz.** Calcula, para cada periódico, em que posição o SJR dele está
+**dentro da sua área naquele ano**, de 0 (menor SJR) a 1 (maior SJR).
+
+::: {.callout-note}
+## A fórmula, em palavras
+
+**percentil = (quantos periódicos da mesma área e ano têm SJR MENOR) ÷ (total de periódicos − 1)**
+
+É o `PERCENTRANK.INC` (ORDEM.PERCENTUAL.INC) do Excel, cortado (não
+arredondado) em 3 casas. Só entram os periódicos com SJR: SJR ausente fica de
+fora do grupo, não vira zero.
+:::
+
+**Exemplo pequeno.** Uma área com 5 periódicos:
+
+| Periódico | SJR | Quantos têm SJR menor | Conta | Percentil |
+|---|--:|:-:|:-:|--:|
+| A | 0,5 | 0 | 0 ÷ 4 | 0,000 |
+| B | 1,2 | 1 | 1 ÷ 4 | 0,250 |
+| C | 1,2 | 1 | 1 ÷ 4 | 0,250 |
+| D | 2,0 | 3 | 3 ÷ 4 | 0,750 |
+| E | 3,1 | 4 | 4 ÷ 4 | 1,000 |
+
+B e C empatam e recebem o mesmo percentil, como no Excel.
+
+**Como o SQL faz isso.** Com duas funções de janela, calculadas separadamente
+para cada grupo `PARTITION BY ano, area_id`:
+
+- `RANK() OVER (... ORDER BY sjr) - 1` → quantos têm SJR menor (empates recebem o mesmo número);
+- `COUNT(*) OVER (...) - 1` → total do grupo menos 1.
+
+Para cortar em 3 casas sem erro de arredondamento, a divisão é feita com
+números inteiros: `(menores × 1000) ÷ (n − 1)`. No SQLite, a divisão de
+inteiros já descarta as casas decimais, e só depois dividimos por 1000.
+
+Os valores `?fator`, `?tipo_aceito` e `?manter_area_fora` vêm de
+`R/configuracao.R` e são trocados pelos números antes de o comando ir ao banco:
+
+```{r}
+#| label: parametros-percentil
+#| code-fold: true
+#| code-summary: "Código R"
+fator <- 10L^parametros_avaliacao$casas_decimais_percentil         # 1000 = 3 casas
+tipo_aceito <- parametros_avaliacao$tipo_periodico_aceito            # "journal"
+manter_area_fora <- as.integer(parametros_avaliacao$manter_area_fora_da_coluna_areas) # 1 = sim
+```
+
+```{sql, connection = conexao}
+UPDATE classificacoes
+SET percentil_exato = CASE WHEN postos.n_menos_1 > 0
+                           THEN CAST(postos.menores AS REAL) / postos.n_menos_1 END,
+    percentil       = CASE WHEN postos.n_menos_1 > 0
+                           THEN CAST((postos.menores * ?fator) / postos.n_menos_1 AS REAL) / ?fator END
+FROM (
+  SELECT source_id, ano, area_id,
+         RANK()   OVER (PARTITION BY ano, area_id ORDER BY sjr) - 1 AS menores,
+         COUNT(*) OVER (PARTITION BY ano, area_id) - 1              AS n_menos_1
+  FROM (
+    -- quem entra no grupo: periódico do tipo aceito, com SJR e (decisão A)
+    -- com a área listada na coluna Areas, a menos que o parâmetro mande manter
+    SELECT c.source_id, c.ano, c.area_id, s.sjr
+    FROM classificacoes AS c
+    INNER JOIN sjr_anual  AS s ON s.source_id = c.source_id AND s.ano = c.ano
+    INNER JOIN periodicos AS p ON p.source_id = c.source_id
+    WHERE s.sjr IS NOT NULL
+      AND p.tipo = ?tipo_aceito
+      AND (c.area_consta_na_coluna_areas = 1 OR ?manter_area_fora = 1)
+  )
+) AS postos
+WHERE classificacoes.source_id = postos.source_id
+  AND classificacoes.ano       = postos.ano
+  AND classificacoes.area_id   = postos.area_id
+```
+
+**Resultado: os 8 menores SJR de Mathematics em 2025.** Veja os empates:
+SJR igual dá percentil igual.
+
+```{sql, connection = conexao}
+SELECT p.titulo, s.sjr, c.percentil
+FROM classificacoes AS c
+INNER JOIN sjr_anual  AS s  ON s.source_id = c.source_id AND s.ano = c.ano
+INNER JOIN periodicos AS p  ON p.source_id = c.source_id
+INNER JOIN areas      AS ar ON ar.area_id = c.area_id
+WHERE ar.nome = 'Mathematics' AND c.ano = 2025 AND c.percentil IS NOT NULL
+ORDER BY s.sjr, p.titulo
+LIMIT 8
+```
+
+**E os 5 maiores** (o maior tem percentil 1):
+
+```{sql, connection = conexao}
+SELECT p.titulo, s.sjr, c.percentil
+FROM classificacoes AS c
+INNER JOIN sjr_anual  AS s  ON s.source_id = c.source_id AND s.ano = c.ano
+INNER JOIN periodicos AS p  ON p.source_id = c.source_id
+INNER JOIN areas      AS ar ON ar.area_id = c.area_id
+WHERE ar.nome = 'Mathematics' AND c.ano = 2025
+ORDER BY s.sjr DESC
+LIMIT 5
+```
+
+## Passo 13. Conferência final
+
+**1. Quantos registros ficaram sem percentil, e por quê**
+
+```{sql, connection = conexao}
+SELECT CASE
+         WHEN s.sjr IS NULL THEN 'SJR ausente no CSV'
+         WHEN c.area_consta_na_coluna_areas = 0 AND ?manter_area_fora = 0
+           THEN 'área fora da coluna Areas (decisão A)'
+         ELSE 'grupo com um único periódico'
+       END AS motivo,
+       COUNT(*) AS registros
+FROM classificacoes AS c
+INNER JOIN sjr_anual AS s ON s.source_id = c.source_id AND s.ano = c.ano
+WHERE c.percentil IS NULL
+GROUP BY motivo
+```
+
+**2. O SQL calculou certo?** A função `percentrank_inc()` (`R/calculo_percentis.R`)
+faz a mesma conta em R, por outro caminho (ordena e conta os menores). Ela é
+aplicada aos mesmos grupos e comparada **linha a linha** com o que o SQL
+gravou.
+
+```{r}
+#| label: conferencia-r
+#| code-fold: true
+#| code-summary: "Código R"
+dados <- dbGetQuery(conexao, "
+  SELECT c.source_id, c.ano, c.area_id AS area, s.sjr, c.percentil
+  FROM classificacoes AS c
+  INNER JOIN sjr_anual AS s ON s.source_id = c.source_id AND s.ano = c.ano
+  WHERE c.area_consta_na_coluna_areas = 1 OR :manter = 1",
+  params = list(manter = manter_area_fora))
+em_r <- percentis_por_grupo(dados[, c("source_id", "ano", "area", "sjr")])
+diferencas <- sum(xor(is.na(dados$percentil), is.na(em_r$percentil)) |
+                  (!is.na(dados$percentil) & dados$percentil != em_r$percentil), na.rm = TRUE)
+excel <- percentrank_inc(c(13, 12, 11, 8, 4, 3, 2, 1, 1, 1), c(2, 4, 8), casas = 3)
+```
+
+```{r}
+#| label: conferencia-r-ok
+#| echo: false
+#| results: asis
+caixa(diferencas == 0,
+      sprintf("SQL e R deram o **mesmo percentil** em todas as %s linhas (0 diferenças).",
+              milhar(nrow(dados))),
+      sprintf("%d diferenças entre SQL e R.", diferencas))
+caixa(identical(excel, c(0.333, 0.555, 0.666)),
+      "Exemplo da documentação da Microsoft para PERCENTRANK.INC ({13, 12, 11, 8, 4, 3, 2, 1, 1, 1}): x = 2, 4 e 8 dão 0,333, 0,555 e 0,666, como no Excel.")
+```
+
+```{r}
+#| label: parar-se-diferenca
+#| include: false
+stopifnot(diferencas == 0)
+```
+
+**3. Quantas linhas tem cada tabela**
+
+```{r}
+#| label: resumo-final
+#| echo: false
+referencia <- c(areas = 27, periodicos = 31449, issns = 52537, sjr_anual = 122442,
+                classificacoes = 206664, arquivos_importados = 108)
+no_banco <- sapply(names(referencia), linhas)
+data.frame(
+  Tabela = names(referencia),
+  `Linhas no banco` = milhar(no_banco),
+  `Referência (CSVs 2022–2025)` = milhar(referencia),
+  ` ` = ifelse(no_banco == referencia, "✔", "≠"),
+  check.names = FALSE, row.names = NULL)
+```
+
+::: {.callout-note collapse="true"}
+## Se aparecer "≠" na tabela acima
+
+A coluna "Referência" tem os números obtidos com os CSVs 2022–2025 entregues
+com o projeto. Se os CSVs forem trocados (por exemplo, por uma versão nova do
+Scimago), é normal os números mudarem. O que garante o resultado são as
+conferências dos passos 4 e 13.2.
+:::
+
+## Passo 14. Fechar
+
+**O que faz.** `ANALYZE` guarda estatísticas que deixam as consultas do app
+mais rápidas. `VACUUM` compacta o arquivo. Ao fechar a conexão, as tabelas
+temporárias (`scimago_bruto`, `titulos_limpos`) e a view somem.
+
+```{r}
+#| label: fechar
+#| code-fold: true
+#| code-summary: "Código R"
+dbExecute(conexao, "ANALYZE")
+dbExecute(conexao, "VACUUM")
+dbDisconnect(conexao)
+```
+
+```{r}
+#| label: fim
+#| echo: false
+#| results: asis
+caixa(TRUE, sprintf("Banco reconstruído em %s: `%s` (%s MB).",
+                    format(Sys.time(), "%d/%m/%Y às %H:%M"), basename(caminho_banco),
+                    format(round(file.size(caminho_banco) / 1024^2, 1), decimal.mark = ",")))
+```
+
+---
+
+## Anexo: as consultas que a aplicação faz
+
+A aplicação abre o banco **só para leitura**. Os artigos do docente vão para
+tabelas temporárias da sessão e são cruzados com as tabelas acima. Os
+comandos são os mesmos de `R/identificacao_periodicos.R` e
+`R/consulta_revistas.R`, aqui com um exemplo: um artigo publicado na
+*Chemical Reviews* (ISSN 0009-2665).
+
+```{r}
+#| label: exemplo-artigo
+#| code-fold: true
+#| code-summary: "Código R"
+conexao <- conectar_banco(caminho_banco, somente_leitura = TRUE)
+artigo_exemplo <- data.frame(artigo_id = 1L, issn_padronizado = "00092665",
+                             periodico_padronizado = padronizar_titulo("Chemical Reviews"))
+dbWriteTable(conexao, "artigos_sessao", artigo_exemplo, temporary = TRUE, overwrite = TRUE)
+termo <- padronizar_titulo("chemical")
+trecho <- paste0("%", termo, "%")
+inicio <- paste0(termo, "%")
+```
+
+**A. Achar o periódico do artigo pelo ISSN**
+
+```{sql, connection = conexao}
+SELECT a.artigo_id, i.source_id
+FROM artigos_sessao AS a
+INNER JOIN issns AS i ON i.issn = a.issn_padronizado
+```
+
+**B. Se o ISSN não achar: pelo título padronizado**
+
+```{sql, connection = conexao}
+SELECT a.artigo_id, p.source_id, p.titulo
+FROM artigos_sessao AS a
+INNER JOIN periodicos AS p ON p.titulo_padronizado = a.periodico_padronizado
+WHERE a.periodico_padronizado IS NOT NULL AND a.periodico_padronizado <> ''
+```
+
+**C. SJR e percentil do periódico em cada ano e área**
+
+```{sql, connection = conexao}
+SELECT c.ano, ar.nome AS area, s.sjr, s.quartil, c.percentil
+FROM classificacoes AS c
+INNER JOIN sjr_anual AS s  ON s.source_id = c.source_id AND s.ano = c.ano
+INNER JOIN areas     AS ar ON ar.area_id  = c.area_id
+WHERE c.source_id = 23340
+ORDER BY c.ano, ar.nome
+```
+
+**D. A nota do artigo: o maior percentil (p<sub>i</sub> do Case).** `MAX`
+ignora os vazios, então registro sem SJR não entra nem vira zero.
+
+```{sql, connection = conexao}
+SELECT c.source_id,
+       MAX(c.percentil)   AS percentil_maximo,
+       COUNT(c.percentil) AS registros_validos
+FROM classificacoes AS c
+WHERE c.source_id = 23340 AND c.ano BETWEEN 2022 AND 2025
+GROUP BY c.source_id
+```
+
+**E. Aba "Consultar revista": busca por um trecho do título ("chemical").**
+`LIKE '%trecho%'` acha o texto em qualquer posição. A ordem é: título
+idêntico, depois os que começam com o texto, depois os mais curtos.
+
+```{sql, connection = conexao}
+SELECT p.source_id, p.titulo,
+       (SELECT GROUP_CONCAT(i.issn, ', ') FROM issns AS i
+         WHERE i.source_id = p.source_id) AS issns,
+       (SELECT MAX(c.percentil) FROM classificacoes AS c
+         WHERE c.source_id = p.source_id) AS nota
+FROM periodicos AS p
+WHERE p.titulo_padronizado LIKE ?trecho
+ORDER BY (p.titulo_padronizado = ?termo) DESC,
+         (p.titulo_padronizado LIKE ?inicio) DESC,
+         LENGTH(p.titulo_padronizado), p.titulo
+LIMIT 10
+```
+
+```{r}
+#| label: fechar-anexo
+#| include: false
+dbDisconnect(conexao)
+```

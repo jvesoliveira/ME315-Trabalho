@@ -1,15 +1,19 @@
 # =============================================================================
 # processamento_scimago.R
 # -----------------------------------------------------------------------------
-# Importa os 108 CSVs do Scimago (2022-2025 x 27 áreas) para o SQLite e
-# calcula os percentis (PERCENTRANK.INC) dentro do próprio banco, com SQL.
+# Funções de apoio à construção do banco a partir dos 108 CSVs do Scimago
+# (2022-2025 x 27 áreas).
 #
-# Isto roda UMA vez (scripts/construir_banco.R), e não a cada acesso de
-# docente: a aplicação só consulta o banco pronto. Assim nenhum CSV é lido
-# durante o uso da plataforma.
+# A MANIPULAÇÃO DOS DADOS É FEITA EM SQL, de forma visível, no documento
+# scripts/manipulacao_banco.qmd (abra no RStudio e rode chunk a chunk).
+# Aqui fica só o que o SQLite não sabe fazer sozinho:
+#   1. listar os arquivos e tirar ano e área do nome do arquivo;
+#   2. ler cada CSV (separador ";", aspas, BOM) e conferir as colunas;
+#   3. a função calcular_percentis_sql(), usada pelos testes automáticos
+#      (é o mesmo SQL do documento, com os parâmetros como argumentos).
 #
-# Pacote novo: readr (read_delim lê arquivos grandes bem mais rápido que o
-# read.csv do R base e deixa declarar o separador e o decimal).
+# Leitura com read.table do R base (sem readr), para não depender de pacotes
+# com bibliotecas compiladas que o Windows pode bloquear.
 # =============================================================================
 
 # Colunas esperadas, na ordem em que aparecem nos CSVs inspecionados na
@@ -59,18 +63,27 @@ listar_arquivos_scimago <- function(pasta = parametros_sistema$pasta_scimago) {
 }
 
 # -----------------------------------------------------------------------------
-# 2. Ler um CSV, validando a estrutura antes de usar
+# 2. Ler um CSV SEM transformar nada (tudo como texto)
 # -----------------------------------------------------------------------------
-ler_csv_scimago <- function(caminho, ano) {
-  dados <- readr::read_delim(
+# A conversão de tipos ("9,137" -> 9.137), o filtro de periódicos, a divisão
+# dos ISSNs etc. são feitos depois, em SQL. Aqui só conferimos a estrutura e
+# devolvemos as colunas que o projeto usa, com nomes sem espaço.
+ler_csv_scimago_bruto <- function(caminho, ano, area) {
+  # read.table do R base (sem pacotes extras): separador ";", textos entre
+  # aspas, tudo como texto, e "UTF-8-BOM" descarta o BOM do início do arquivo
+  dados <- utils::read.table(
     caminho,
-    delim = ";",
-    col_types = readr::cols(.default = readr::col_character()), # converto depois
-    locale = readr::locale(encoding = "UTF-8"), # readr ignora BOM sozinho
-    na = character(), # "" continua "", trato ausentes eu mesmo
-    name_repair = "minimal", # não renomear a 2ª coluna "Publisher"
-    progress = FALSE,
-    show_col_types = FALSE
+    header = TRUE,
+    sep = ";",
+    quote = "\"",
+    colClasses = "character", # tudo texto
+    fileEncoding = "UTF-8-BOM",
+    encoding = "UTF-8",
+    na.strings = character(), # "" continua "", o SQL decide o que é ausente
+    check.names = FALSE, # não renomear a 2ª coluna "Publisher"
+    comment.char = "",
+    strip.white = FALSE,
+    stringsAsFactors = FALSE
   )
   nomes <- names(dados)
   nomes_comparaveis <- sub("^Total Docs\\. \\([0-9]{4}\\)$", "Total Docs. (AAAA)", nomes)
@@ -82,167 +95,41 @@ ler_csv_scimago <- function(caminho, ano) {
     stop("O ano do nome do arquivo não bate com a coluna ", nomes[12],
          " em '", basename(caminho), "'")
   }
-  problemas <- readr::problems(dados)
-  if (nrow(problemas) > 0) {
-    stop("Linhas mal formadas em '", basename(caminho), "'")
-  }
+  # Linha mal formada: o read.table já para com erro ("line X did not have
+  # 26 elements"), então não é preciso conferir de novo aqui.
 
-  # Ficamos só com as colunas usadas pelo projeto (por posição, já validada).
+  # Colunas escolhidas pela posição (já validada acima)
   data.frame(
-    source_id = as.numeric(dados[[2]]), # até 11 dígitos: numeric, não integer
-    titulo = dados[[3]],
-    tipo = dados[[4]],
-    issn_texto = dados[[5]],
-    editora = dados[[6]],
-    sjr = converter_decimal_virgula(dados[[9]]), # "9,137" -> 9.137
-    quartil = dados[[10]],
-    pais = dados[[21]],
-    categorias = dados[[25]],
-    areas_coluna = dados[[26]],
+    arquivo = basename(caminho),
+    ano = as.integer(ano),
+    area = area,
+    sourceid = dados[[2]],
+    title = dados[[3]],
+    type = dados[[4]],
+    issn = dados[[5]],
+    publisher = dados[[6]],
+    sjr = dados[[9]],
+    sjr_best_quartile = dados[[10]],
+    country = dados[[21]],
+    categories = dados[[25]],
+    areas = dados[[26]],
     stringsAsFactors = FALSE
   )
 }
 
 # -----------------------------------------------------------------------------
-# 3. Importação completa
+# 3. Carregar todos os CSVs numa tabela de ENTRADA do SQLite (scimago_bruto)
 # -----------------------------------------------------------------------------
-importar_scimago <- function(conexao,
-                             pasta = parametros_sistema$pasta_scimago,
-                             mensagens = TRUE) {
-  avisar <- function(...) if (mensagens) message(...)
+# É uma tabela TEMPORÁRIA: existe só nesta conexão e some quando ela fecha,
+# então o arquivo .sqlite final fica só com as tabelas tratadas.
+carregar_scimago_bruto <- function(conexao, pasta = parametros_sistema$pasta_scimago) {
   arquivos <- listar_arquivos_scimago(pasta)
-  avisar("Arquivos encontrados: ", nrow(arquivos))
-
-  # Cada CSV é lido uma única vez; as partes são empilhadas no fim.
-  partes <- vector("list", nrow(arquivos))
-  auditoria <- vector("list", nrow(arquivos))
-  for (i in seq_len(nrow(arquivos))) {
-    dados <- ler_csv_scimago(arquivos$caminho[i], arquivos$ano[i])
-    eh_periodico <- dados$tipo == parametros_avaliacao$tipo_periodico_aceito
-    dados <- dados[eh_periodico, ]
-    dados$ano <- arquivos$ano[i]
-    dados$area <- arquivos$area[i]
-    partes[[i]] <- dados
-    auditoria[[i]] <- data.frame(
-      arquivo = arquivos$arquivo[i], ano = arquivos$ano[i], area = arquivos$area[i],
-      linhas_lidas = length(eh_periodico),
-      linhas_descartadas_tipo = sum(!eh_periodico),
-      linhas_sem_sjr = sum(is.na(dados$sjr)),
-      stringsAsFactors = FALSE
-    )
-  }
-  scimago <- do.call(rbind, partes)
-  auditoria <- do.call(rbind, auditoria)
-  avisar("Linhas do tipo journal: ", nrow(scimago),
-         " | descartadas por tipo: ", sum(auditoria$linhas_descartadas_tipo))
-
-  validar_scimago(scimago)
-
-  # Título limpo (sem entidades HTML) e padronizado para busca
-  scimago$titulo <- decodificar_entidades_html(scimago$titulo)
-
-  # Decisão A: a área do arquivo consta na coluna "Areas"?
-  areas_listadas <- strsplit(scimago$areas_coluna, ";\\s*")
-  scimago$area_consta <- as.integer(mapply(function(area, lista) area %in% trimws(lista),
-                                           scimago$area, areas_listadas))
-
-  # --- Tabelas -------------------------------------------------------------
-  areas <- data.frame(area_id = seq_along(sort(unique(scimago$area))),
-                      nome = sort(unique(scimago$area)))
-  scimago$area_id <- match(scimago$area, areas$nome)
-
-  # Um registro por periódico: uso a linha do ano mais recente
-  scimago <- scimago[order(scimago$source_id, -scimago$ano), ]
-  primeira <- !duplicated(scimago$source_id)
-  periodicos <- data.frame(
-    source_id = scimago$source_id[primeira],
-    titulo = scimago$titulo[primeira],
-    titulo_padronizado = padronizar_titulo(scimago$titulo[primeira]),
-    editora = ifelse(scimago$editora[primeira] == "", NA, scimago$editora[primeira]),
-    tipo = scimago$tipo[primeira],
-    pais = scimago$pais[primeira],
-    areas_atuais = scimago$areas_coluna[primeira],
-    categorias_atuais = scimago$categorias[primeira]
-  )
-
-  # ISSNs: "0003486X, 19398980" vira duas linhas
-  lista_issn <- strsplit(scimago$issn_texto[primeira], ",")
-  issns <- data.frame(
-    issn = padronizar_issn(trimws(unlist(lista_issn))), # "-" vira NA
-    source_id = rep(periodicos$source_id, lengths(lista_issn))
-  )
-  issns <- unique(issns[!is.na(issns$issn), ])
-
-  # SJR por (periódico, ano): é o mesmo em todas as áreas (validado acima)
-  chave_ano <- paste(scimago$source_id, scimago$ano)
-  sjr_anual <- scimago[!duplicated(chave_ano), c("source_id", "ano", "sjr", "quartil")]
-  sjr_anual$quartil[sjr_anual$quartil %in% c("", "-")] <- NA
-
-  classificacoes <- data.frame(
-    source_id = scimago$source_id, ano = scimago$ano, area_id = scimago$area_id,
-    area_consta_na_coluna_areas = scimago$area_consta,
-    percentil_exato = NA_real_, percentil = NA_real_
-  )
-
-  auditoria$area_id <- match(auditoria$area, areas$nome)
-  auditoria$importado_em <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
-  auditoria$area <- NULL
-
-  # --- Gravação (tudo ou nada, dentro de uma transação) --------------------
-  dbWithTransaction(conexao, {
-    for (tabela in c("avaliacoes_artigos", "avaliacoes", "classificacoes",
-                     "sjr_anual", "issns", "arquivos_importados",
-                     "periodicos", "areas")) {
-      dbExecute(conexao, paste("DELETE FROM", tabela))
-    }
-    dbAppendTable(conexao, "areas", areas)
-    dbAppendTable(conexao, "periodicos", periodicos)
-    dbAppendTable(conexao, "issns", issns)
-    dbAppendTable(conexao, "sjr_anual", sjr_anual)
-    dbAppendTable(conexao, "classificacoes", classificacoes)
-    dbAppendTable(conexao, "arquivos_importados", auditoria)
-    calcular_percentis_sql(conexao)
+  partes <- lapply(seq_len(nrow(arquivos)), function(i) {
+    ler_csv_scimago_bruto(arquivos$caminho[i], arquivos$ano[i], arquivos$area[i])
   })
-  dbExecute(conexao, "ANALYZE") # estatísticas para o otimizador de consultas
-
-  avisar("Periódicos: ", nrow(periodicos), " | ISSNs: ", nrow(issns),
-         " | classificações (periódico x ano x área): ", nrow(classificacoes))
-  invisible(list(periodicos = nrow(periodicos), classificacoes = nrow(classificacoes)))
-}
-
-# -----------------------------------------------------------------------------
-# Validações (Etapa 1 mostrou que passam; o código confere de novo para o caso
-# de os CSVs serem trocados no futuro)
-# -----------------------------------------------------------------------------
-validar_scimago <- function(scimago) {
-  if (anyNA(scimago$source_id)) stop("Há Sourceid vazio ou não numérico.")
-
-  # (Sourceid, ano, área) não pode repetir
-  chave <- paste(scimago$source_id, scimago$ano, scimago$area)
-  if (anyDuplicated(chave)) {
-    stop("Sourceid repetido dentro de um mesmo arquivo: ",
-         paste(head(chave[duplicated(chave)], 5), collapse = "; "))
-  }
-
-  # O SJR de um periódico num ano deve ser o mesmo em todas as áreas.
-  # Se não for, a modelagem sjr_anual (source_id, ano) estaria errada.
-  sjr_texto <- ifelse(is.na(scimago$sjr), "NA", format(scimago$sjr, digits = 10))
-  distintos <- tapply(sjr_texto, paste(scimago$source_id, scimago$ano),
-                      function(x) length(unique(x)))
-  if (any(distintos > 1)) {
-    stop("SJR diferente entre áreas para o mesmo periódico e ano: ",
-         paste(head(names(distintos)[distintos > 1], 5), collapse = "; "))
-  }
-
-  # Título, tipo e ISSN devem ser estáveis entre arquivos
-  for (coluna in c("titulo", "tipo", "issn_texto")) {
-    variacoes <- tapply(scimago[[coluna]], scimago$source_id, function(x) length(unique(x)))
-    if (any(variacoes > 1)) {
-      warning("Sourceids com '", coluna, "' diferente entre arquivos: ",
-              sum(variacoes > 1), ". Será usado o valor do ano mais recente.")
-    }
-  }
-  invisible(TRUE)
+  dbWriteTable(conexao, "scimago_bruto", do.call(rbind, partes),
+               temporary = TRUE, overwrite = TRUE)
+  invisible(nrow(arquivos))
 }
 
 # -----------------------------------------------------------------------------

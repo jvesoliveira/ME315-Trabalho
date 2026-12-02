@@ -12,6 +12,7 @@ O projeto busca automatizar e facilitar a seleção de artigos e apresentar os r
 - Consulta aos indicadores do Scimago Journal Rank.
 - Cálculo de percentis dos periódicos por área e ano.
 - Seleção e classificação automática de artigos.
+- Toda a manipulação dos dados do Scimago feita em SQLite, visível e reproduzível em `scripts/manipulacao_banco.qmd`.
 - Consideração de períodos adicionais de avaliação, conforme as regras estabelecidas.
 - Geração de relatório em PDF.
 - Acesso restrito a usuários com e-mail institucional autorizado.
@@ -25,6 +26,8 @@ O projeto busca automatizar e facilitar a seleção de artigos e apresentar os r
 5. Clique em **Run Document** e aguarde o carregamento do site.
 
 Após a inicialização, o sistema estará disponível no navegador.
+
+(OBS: Caso o `Run Document` não execute de primeira, **execute o primeiro chunck** e depois `Run Document`)
 
 ## Como utilizar
 
@@ -52,9 +55,28 @@ A base contempla:
 
 Os dados são organizados em um banco SQLite, permitindo consultas e análises durante a execução do site.
 
+### Manipulação dos dados em SQL
+
+Toda a manipulação dos dados do Scimago está em **`scripts/manipulacao_banco.qmd`**, em SQL explícito, executado pelo R com os pacotes `DBI` e `RSQLite`. O documento constrói o banco em 14 passos, e cada passo mostra o que faz, o comando SQL e o resultado:
+
+| Passo | O que acontece | Comandos SQL principais |
+|---|---|---|
+| 1 a 3 | Conexão, criação das tabelas e leitura dos CSVs para a tabela `scimago_bruto` | `CREATE TABLE`, `DROP TABLE` |
+| 4 | Conferências dos dados de entrada | `GROUP BY`, `HAVING`, `COUNT(DISTINCT)`, `GLOB` |
+| 5 | Limpeza e conversão de tipos (`'9,137'` → `9.137`) | `CREATE VIEW`, `CAST`, `REPLACE`, `NULLIF`, `INSTR` |
+| 6 a 11 | Tabelas `areas`, `periodicos`, `issns`, `sjr_anual`, `classificacoes` e `arquivos_importados` | `INSERT ... SELECT`, `ROW_NUMBER() OVER (PARTITION BY)`, `WITH RECURSIVE`, `UPDATE ... FROM` |
+| 12 | Percentil por área e ano | `RANK() OVER (PARTITION BY ano, area_id ORDER BY sjr)`, `COUNT(*) OVER` |
+| 13 | Conferência final | `MAX`, `CASE` |
+
+**Para reconstruir o banco:** feche o app, abra `scripts/manipulacao_banco.qmd` no RStudio e clique em **Render**. Sai um HTML com todos os passos e conferências. 
+
 ## Metodologia
 
 A avaliação considera os percentis dos periódicos nas diferentes áreas e anos, seguindo os critérios definidos para o trabalho.
+
+O percentil de um periódico é calculado dentro da sua área e do seu ano, truncado em 3 casas. A nota de cada artigo é o maior percentil do periódico entre todas as áreas e os anos de 2022 a 2025. A pontuação é a soma das até 4 melhores notas (só contam notas ≥ 0,25), e o critério é atingido com P ≥ 1,25.
+
+Com o filtro **Área da análise**, a nota passa a ser o maior percentil do periódico só na área escolhida. A seleção e a pontuação são refeitas, e o dashboard e o PDF registram a área usada. É uma análise complementar: a regra oficial do Case usa todas as áreas.
 
 As principais regras metodológicas estão centralizadas em `R/configuracao.R`, facilitando a manutenção e a atualização dos parâmetros.
 
@@ -78,7 +100,10 @@ project-apotheosis/
 │   ├── scimago/             # Dados do Scimago
 │   └── exemplos/             # XML de exemplo
 │
-├── scripts/                 # Scripts auxiliares
+├── scripts/
+│   ├── manipulacao_banco.qmd # Manipulação do Scimago em SQL (constrói o banco)
+│   ├── construir_banco.R     # Executa o manipulacao_banco.qmd de uma vez
+│   └── explorar_banco.R      # Consultas SQL para explorar o banco
 ├── relatorio/               # Modelo do relatório PDF
 ├── docs/                    # Documentação e capturas de tela
 └── tests/                   # Testes automatizados

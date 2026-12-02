@@ -6,31 +6,22 @@
 #
 #   Rscript scripts/construir_banco.R
 #
-# Política de atualização (pendência 11): o banco é estático (2022-2025). Para
-# trocar os CSVs, basta substituir os arquivos e rodar este script de novo; ele
-# apaga e recria todo o conteúdo dentro de uma transação.
+# Toda a manipulação (tabelas, limpeza, percentis) está em SQL, visível, no
+# documento scripts/manipulacao_banco.qmd. Este script apenas executa esse
+# documento do começo ao fim (sem gerar HTML). Para ver cada passo com os
+# resultados, abra o .qmd no RStudio e rode os chunks, ou clique em Render.
+#
+# Política de atualização: o banco é estático (2022-2025). Para trocar os
+# CSVs, basta substituir os arquivos e rodar este script de novo; ele apaga e
+# recria todas as tabelas. Feche a aplicação antes.
 # =============================================================================
 
-source(file.path("R", "carregar_modulos.R"), encoding = "UTF-8")
-carregar_modulos(".")
-
 inicio <- Sys.time()
-conexao <- conectar_banco(parametros_sistema$caminho_banco)
-criar_esquema(conexao)
-importar_scimago(conexao)
+documento <- normalizePath(file.path("scripts", "manipulacao_banco.qmd"))
 
-# Resumo para conferência
-print(dbGetQuery(conexao, "
-  SELECT c.ano,
-         COUNT(DISTINCT c.area_id)   AS areas,
-         COUNT(DISTINCT c.source_id) AS periodicos,
-         SUM(c.percentil IS NULL)    AS sem_percentil
-  FROM classificacoes AS c
-  GROUP BY c.ano
-  ORDER BY c.ano"))
-desconectar_banco(conexao)
-conexao_compactar <- conectar_banco(parametros_sistema$caminho_banco)
-DBI::dbExecute(conexao_compactar, "VACUUM") # compacta o arquivo
-desconectar_banco(conexao_compactar)
-message("Banco pronto em ", round(difftime(Sys.time(), inicio, units = "secs")), " s: ",
-        normalizePath(parametros_sistema$caminho_banco))
+# knitr::knit executa todos os chunks (R e SQL) na ordem do documento.
+# A saída em Markdown vai para uma pasta temporária: só interessa o banco.
+invisible(knitr::knit(documento, output = file.path(tempdir(), "manipulacao_banco.md"),
+            quiet = TRUE, envir = new.env()))
+
+message("Banco pronto em ", round(difftime(Sys.time(), inicio, units = "secs")), " s.")

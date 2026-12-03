@@ -21,17 +21,25 @@ O projeto busca automatizar e facilitar a seleção de artigos e apresentar os r
 
 1. Acesse o repositório e clique em **Code → Download ZIP**.
 2. Extraia os arquivos em seu computador.
-3. Abra o projeto no RStudio.
+3. Abra o arquivo `Project Aphotheosis` no RStudio.
 4. Execute o arquivo `app.qmd`.
 5. Clique em **Run Document** e aguarde o carregamento do site.
 
 Após a inicialização, o sistema estará disponível no navegador.
 
-<<<<<<< HEAD
-(OBS: Caso o `Run Document` não execute de primeira, **execute o primeiro chunck** e depois `Run Document`)
-=======
-(OBS: Caso o **Run Document** não execute de primeira, rode o primeiro chunck de `app.qmd` e depois **Run Document**.
+### Possíveis problemas durante a execução
 
+1. Se, ao clicar em **Run Document**, a aplicação não for executada corretamente, abra o arquivo app.qmd, execute manualmente o primeiro chunk de código e, em seguida, clique novamente em **Run Document**. Esse procedimento pode resolver problemas relacionados à inicialização dos pacotes e à configuração do ambiente.
+
+2. Caso o Windows bloqueia impeça a execução da código, pode ser necessário desativar temporariamente o Controle Inteligente de Aplicativos (Smart App Control).
+
+Para isso, acesse o seguinte caminho nas **configurações do Windows**:
+
+Configurações → Privacidade e Segurança → Segurança do Windows → Controle de Aplicativo e Navegador → Controle Inteligente de Aplicativos.
+
+Selecione a opção para desativar o recurso e tente executar novamente a aplicação pelo RStudio.
+
+**Atenção**: essa alteração reduz uma camada de proteção do Windows. Portanto, recomendamos utilizá-la somente se o bloqueio realmente estiver impedindo a execução do projeto. Após finalizar os testes, verifique as opções de segurança disponíveis para restabelecer a proteção. 
 
 ## Como utilizar
 
@@ -61,7 +69,7 @@ Os dados são organizados em um banco SQLite, permitindo consultas e análises d
 
 ### Manipulação dos dados em SQL
 
-Toda a manipulação dos dados do Scimago está em **`scripts/manipulacao_banco.qmd`**, em SQL explícito, executado pelo R com os pacotes `DBI` e `RSQLite`. O documento constrói o banco em 14 passos, e cada passo mostra o que faz, o comando SQL e o resultado:
+Toda a manipulação dos dados do Scimago está em **`scripts/manipulacao_banco.qmd`**, em SQL explícito, executado pelo R com os pacotes `DBI` e `RSQLite`. O documento constrói o banco em 13 passos, e cada passo mostra o que faz, o comando SQL e o resultado:
 
 | Passo | O que acontece | Comandos SQL principais |
 |---|---|---|
@@ -72,7 +80,7 @@ Toda a manipulação dos dados do Scimago está em **`scripts/manipulacao_banco.
 | 12 | Percentil por área e ano | `RANK() OVER (PARTITION BY ano, area_id ORDER BY sjr)`, `COUNT(*) OVER` |
 | 13 | Conferência final | `MAX`, `CASE` |
 
-**Para reconstruir o banco:** feche o app, abra `scripts/manipulacao_banco.qmd` no RStudio e clique em **Render**. Sai um HTML com todos os passos e conferências. 
+**Para reconstruir o banco:** feche o app, abra `scripts/manipulacao_banco.qmd` no RStudio e clique em **Render**. 
 
 ## Metodologia
 
